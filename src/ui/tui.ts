@@ -8,7 +8,7 @@
  * The body is a single `TextRenderable` with `wrapMode: "none"`: the frame is
  * pre-wrapped by `render()` and must never be re-wrapped by OpenTUI.
  */
-import { THEME, mix } from "../core/theme.ts";
+import { THEME, ease, mix } from "../core/theme.ts";
 import { createCliRenderer, TextRenderable } from "@opentui/core";
 import type { CliRenderer, KeyEvent, MouseEvent, Selection } from "@opentui/core";
 import { spawnSync } from "node:child_process";
@@ -591,9 +591,7 @@ export class TuiShell {
         }, NOTICE);
       }
     }
-    if (ids.length) {
-      this.glow = { lines: this.glow?.lines ?? new Set(), ids: new Set(ids), at: Date.now() };
-    }
+    this.shine(ids);
     if (diff.length === 0) {
       this.draw(undefined, true);
       return;
@@ -850,6 +848,13 @@ export class TuiShell {
     return c && !c.archivedAt ? this.store.resolve(c.anchor, this.doc)?.startLine : undefined;
   }
 
+  /** Let the comments `ids` glow, as lines changed on disk do. */
+  private shine(ids: string[]): void {
+    if (ids.length) {
+      this.glow = { lines: this.glow?.lines ?? new Set(), ids: new Set(ids), at: Date.now() };
+    }
+  }
+
   /** Count new comments outside lines `top`..`end` into the two toasts; one inside counts as seen. */
   private notice(top: number, end: number): void {
     if (this.prefs.toast === "off") this.unseen.clear();
@@ -885,10 +890,7 @@ export class TuiShell {
     if (!this.on.viewGlow || ms >= GLOW[0] + GLOW[1] + GLOW[2]) {
       this.glow = undefined;
     }
-    const x =
-      ms < GLOW[0] ? 1 - ms / GLOW[0] : Math.min(1, Math.max(0, ms - GLOW[0] - GLOW[1]) / GLOW[2]);
-    // Smoothstep, so the glow eases at both ends.
-    const t = x * x * (3 - 2 * x);
+    const t = ease(ms < GLOW[0] ? 1 - ms / GLOW[0] : (ms - GLOW[0] - GLOW[1]) / GLOW[2]);
     const bg = {
       ...THEME.bg,
       41: mix(THEME.bg[41]!, THEME.page, t),
@@ -925,6 +927,7 @@ export class TuiShell {
           const n = c ? { ...c, text } : create(this.doc, line, text, Date.now(), sel);
           this.store.add(n);
           this.persist(c ? "edit" : "new", n.id);
+          this.shine([n.id]);
           this.close();
           this.draw("SAVED", true);
         },
@@ -949,6 +952,7 @@ export class TuiShell {
             };
             this.store.add(n);
             this.persist("new", n.id);
+            this.shine([n.id]);
             this.close();
             this.draw("SAVED", true);
           },

@@ -77,6 +77,12 @@ const light: typeof dark = {
   bg: { 40: "#e5ebdf", 41: "#e3efd9", 42: "#cfe2c3", 43: "#e9d28a", 100: "#edf0e8" },
 };
 
+/** Smoothstep on 0..1 (clamped): an animation that eases at both ends. */
+export function ease(x: number): number {
+  const c = Math.min(1, Math.max(0, x));
+  return c * c * (3 - 2 * c);
+}
+
 /** The hex color `t` of the way from `a` to `b` (0 = `a`, 1 = `b`). */
 export function mix(a: string, b: string, t: number): string {
   const at = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
