@@ -285,3 +285,6 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] Scroll keys take no count
   - alternative: `5 ctrl+e`
   - why: first cut, not asked.
+- [ ] `Scroll behavior` covers `j`, `k`, arrows and the wheel; `ctrl+e`, `ctrl+y` always do the other step
+  - alternative: the setting covers the wheel only; or separate settings for keys and wheel
+  - why: one setting, and both steps stay reachable in either mode.

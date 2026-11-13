@@ -2,4 +2,4 @@
 "mdtation": patch
 ---
 
-`ctrl+e` and `ctrl+y` scroll the page one row while the cursor keeps its screen row.
+`View > Scroll behavior` picks what a step (`j`, `k`, arrows, wheel) does: `cursor` moves the cursor, `page` scrolls the page while the cursor keeps its screen row. `ctrl+e` and `ctrl+y` do the other one.

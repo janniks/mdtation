@@ -32,3 +32,14 @@ Research from memory, not checked against current docs.
 - Where the page cannot scroll (an end of the file, or empty rows already there) the cursor moves instead.
 - Scrolling never makes empty rows; it drops the ones a jump or a reload left.
 - Not built: counts, the `shift+j` and `shift+k` pair.
+
+## Model
+
+- Every motion is two answers: which line the cursor goes to, and which screen row that line lands on.
+- A step (`j`, `k`, arrows, wheel): `View > Scroll behavior`.
+  - `cursor` (default): the row moves by one; the window follows at the scroll margin.
+  - `page`: the row stays; the page moves.
+  - `ctrl+e`, `ctrl+y` do the other one.
+- A section jump: `View > Section jump`. `cursor`: the row stays. `top`: row 0.
+- A passive change (reload, comment, resize, toggle): the row stays. No setting.
+- One function does every step: `move(d, page)` in `src/ui/tui.ts`.

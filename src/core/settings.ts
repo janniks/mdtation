@@ -43,6 +43,9 @@ export const SETTINGS = [
   },
   // Where a section jump puts the heading: on the screen row the cursor is on, or at the top of the window.
   { id: "land", title: "Section jump", category: "View", values: ["cursor", "top"] },
+  // What one step (`j`, `k`, arrows, wheel) does: `cursor` moves the cursor and the window follows at
+  // the margin; `page` scrolls the page and the cursor keeps its screen row. `ctrl+e`, `ctrl+y` do the other.
+  { id: "scroll", title: "Scroll behavior", category: "View", values: ["cursor", "page"] },
 ] as const;
 
 const DAY = 86_400_000;
@@ -72,6 +75,7 @@ export const DEFAULTS: Values = {
   status: "bottom",
   toast: "stay",
   land: "cursor",
+  scroll: "cursor",
 };
 
 /** Move setting `id` by `dir` steps through its values (wrapping). Unknown ids are ignored. */

@@ -389,21 +389,32 @@ export class TuiShell {
     this.bar.active = i;
   }
 
-  /** Wheel moves the cursor; the window follows once the cursor hits the scroll margin. */
+  /** Wheel steps one row per notch, the way the `scroll` setting says. */
   private wheel(e: MouseEvent): void {
     const dir = e.scroll?.direction;
-    if (dir !== "up" && dir !== "down") {
+    if (dir !== "down" && dir !== "up") {
       return;
     }
-    const c = walk(
-      { line: this.view.cursor, seg: this.seg },
-      dir === "down" ? 1 : -1,
-      this.doc.lines.length,
-      this.spans(this.lay()),
-    );
+    this.move(dir === "down" ? 1 : -1, this.prefs.scroll === "page");
+  }
+
+  /** Step one row. Plain: the caret moves and the window follows at the margin.
+   * With `page` the page scrolls and the caret keeps its screen row, taking the row that arrives
+   * there. Where the page cannot scroll (an end of the file, empty rows) the caret moves instead:
+   * scrolling never makes empty rows. */
+  private move(d: 1 | -1, page: boolean): void {
+    const total = this.doc.lines.length;
+    const rows = this.spans(this.lay());
+    const home = pin({ line: this.view.first ?? 0, seg: 0 }, total, rows);
+    const { offset, skip = 0 } = this.view;
+    const free =
+      d > 0
+        ? place(this.top(), this.view.height, total, rows) !== null
+        : offset > home.line || (offset === home.line && skip > 0);
+    const c = walk({ line: this.view.cursor, seg: this.seg }, d, total, rows);
     this.view = { ...this.view, cursor: c.line };
     this.seg = c.seg;
-    this.draw();
+    this.draw(undefined, page && free);
   }
 
   /** A click outside an overlay that handles them: close it if it agrees, and swallow the click either way. */
@@ -1328,25 +1339,9 @@ export class TuiShell {
         this.reply();
         return;
     }
+    // The alternate keys step the other way round from what the `scroll` setting gives `j` and `k`.
     if (id === "scrollDown" || id === "scrollUp") {
-      // The caret keeps its screen row and takes the row that arrives there. Where the page cannot
-      // scroll (an end of the file, empty rows) the caret moves instead: scrolling never makes empty rows.
-      const rows = this.spans(this.lay());
-      const home = pin({ line: this.view.first ?? 0, seg: 0 }, total, rows);
-      const { offset, skip = 0 } = this.view;
-      const free =
-        id === "scrollDown"
-          ? place(this.top(), this.view.height, total, rows) !== null
-          : offset > home.line || (offset === home.line && skip > 0);
-      const c = walk(
-        { line: this.view.cursor, seg: this.seg },
-        id === "scrollDown" ? 1 : -1,
-        total,
-        rows,
-      );
-      this.view = { ...this.view, cursor: c.line };
-      this.seg = c.seg;
-      this.draw(undefined, free);
+      this.move(id === "scrollDown" ? 1 : -1, this.prefs.scroll !== "page");
       return;
     }
     if (id === "cursorDown" || id === "cursorUp") {
@@ -1368,15 +1363,7 @@ export class TuiShell {
         this.draw();
         return;
       }
-      const c = walk(
-        { line: this.view.cursor, seg: this.seg },
-        id === "cursorDown" ? 1 : -1,
-        total,
-        this.spans(this.lay()),
-      );
-      this.view = { ...this.view, cursor: c.line };
-      this.seg = c.seg;
-      this.draw();
+      this.move(id === "cursorDown" ? 1 : -1, this.prefs.scroll === "page");
       return;
     }
     const action = reduceCommand(id, this.view, this.doc.lines.length);

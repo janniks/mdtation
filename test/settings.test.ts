@@ -40,6 +40,7 @@ test("every setting has its category and composes one popup title", () => {
       "View > Badge corner",
       "Comments > New comment notice",
       "View > Section jump",
+      "View > Scroll behavior",
     ],
   );
   for (const [at, s] of SETTINGS.entries()) {
@@ -71,6 +72,7 @@ test("View filter includes view settings and cyclers; clearing it restores all c
       "set:corners",
       "set:status",
       "set:land",
+      "set:scroll",
       "viewCaret",
       "viewNumbers",
       "viewFences",
