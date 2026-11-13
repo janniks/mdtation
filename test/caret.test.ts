@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { test, describe } from "node:test";
-import { step, place, pin, fit, hold } from "../src/core/caret.ts";
+import { step, place, pin, fit, free, hold } from "../src/core/caret.ts";
+import { createViewport } from "../src/core/viewport.ts";
 
 // Line heights: 0 hidden, 1 plain, 3 wrapped or with notes.
 const rows = (l: number) => [1, 0, 3, 1, 2][l] ?? 1;
@@ -162,4 +163,16 @@ describe("fit after a move from a known row", () => {
     assert.deepEqual(place({ line: 0, seg: -3 }, 1, 30, one), { line: 0, seg: 0 });
     assert.deepEqual(place({ line: 0, seg: -3 }, 4, 30, one), { line: 1, seg: 0 });
   });
+});
+
+test("free: the window scrolls only while a row waits beyond that edge", () => {
+  const rows = () => 1;
+  const vp = (offset: number, skip = 0) => ({ ...createViewport(offset, offset, 20, 4), skip });
+  assert.equal(free(vp(0), -1, 10, rows), false);
+  assert.equal(free(vp(0), 1, 10, rows), true);
+  assert.equal(free(vp(6), 1, 10, rows), false);
+  assert.equal(free(vp(6), -1, 10, rows), true);
+  // Empty rows above the first line or below the last are never scrolled into.
+  assert.equal(free(vp(0, -2), -1, 10, rows), false);
+  assert.equal(free(vp(8), 1, 10, rows), false);
 });

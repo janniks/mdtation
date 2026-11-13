@@ -8,7 +8,7 @@
  * The body is a single `TextRenderable` with `wrapMode: "none"`: the frame is
  * pre-wrapped by `render()` and must never be re-wrapped by OpenTUI.
  */
-import { THEME, ease, mix } from "../core/theme.ts";
+import { FRAME, THEME, ease, mix } from "../core/theme.ts";
 import { createCliRenderer, TextRenderable } from "@opentui/core";
 import type { CliRenderer, KeyEvent, MouseEvent, Selection } from "@opentui/core";
 import { spawnSync } from "node:child_process";
@@ -31,6 +31,7 @@ import { follow } from "../core/watch.ts";
 import {
   end as last,
   fit,
+  free,
   gap,
   hold,
   pin,
@@ -84,9 +85,8 @@ import {
 const FOOTER = 1;
 /** Window for the second quit on unsaved changes (Claude Code uses the same 2 s). */
 const AGAIN = 2000;
-/** A change on disk glows: these ms to come up, to stay, and to fade, redrawn every `FRAME`. */
+/** A change on disk glows: these ms to come up, to stay, and to fade, redrawn every `FRAME` ms. */
 const GLOW = [200, 500, 1300] as const;
-const FRAME = 50;
 /** How long the new-comment notice shows when it is set to go by itself. */
 const NOTICE = 4000;
 /** Window for a double click, macOS's default. */
@@ -305,21 +305,22 @@ export class TuiShell {
     return i;
   }
 
-  /** Move the cursor to `line` (clamped, scrolled on-screen) and redraw. */
-  setCursor(line: number): void {
-    this.view = jumpToLine(this.view, line, this.doc.lines.length);
-    this.row = undefined;
-    this.draw();
-  }
-
-  /** Jump to the heading on `line` and hold it on a screen row: the window's first, or `row`
-   * (where the cursor was) when the `land` setting says `cursor`. Like a reload, the jump does not
-   * refill the page: near the end of the file empty rows show below, and scrolling drops them. */
-  private land(line: number, row = 0): void {
-    this.view = { ...this.view, cursor: line };
-    this.seg = 0;
-    this.row = this.prefs.land === "cursor" ? row : 0;
-    this.draw(undefined, true);
+  /** Put the caret on `line`: the one way a motion goes. `rule` says where its row lands.
+   * `jump` fits the window strictly (margin, refill); `follow` shifts it the least;
+   * `hold` keeps the line on screen row `row` and does not refill, as a reload does. */
+  private go(
+    line: number,
+    seg = 0,
+    rule: "jump" | "follow" | "hold" = "jump",
+    row = this.row,
+  ): void {
+    this.view =
+      rule === "jump"
+        ? jumpToLine(this.view, line, this.doc.lines.length)
+        : { ...this.view, cursor: line };
+    this.seg = seg;
+    this.row = rule === "jump" ? undefined : row;
+    this.draw(undefined, rule === "hold");
   }
 
   /** Show `o` (replacing any open overlay). It sees keys first until closed. */
@@ -405,16 +406,8 @@ export class TuiShell {
   private move(d: 1 | -1, page: boolean): void {
     const total = this.doc.lines.length;
     const rows = this.spans(this.lay());
-    const home = pin({ line: this.view.first ?? 0, seg: 0 }, total, rows);
-    const { offset, skip = 0 } = this.view;
-    const free =
-      d > 0
-        ? place(this.top(), this.view.height, total, rows) !== null
-        : offset > home.line || (offset === home.line && skip > 0);
     const c = walk({ line: this.view.cursor, seg: this.seg }, d, total, rows);
-    this.view = { ...this.view, cursor: c.line };
-    this.seg = c.seg;
-    this.draw(undefined, page && free);
+    this.go(c.line, c.seg, page && free(this.view, d, total, rows) ? "hold" : "follow");
   }
 
   /** A click outside an overlay that handles them: close it if it agrees, and swallow the click either way. */
@@ -770,7 +763,7 @@ export class TuiShell {
       deco: this.on.viewDeco,
       links: this.on.viewLinks,
       pipes: this.on.viewPipes,
-      highlight: this.prefs.line === "line" || (this.prefs.line !== "off" && ("row" as const)),
+      highlight: this.prefs.line,
       ...this.style(),
     };
   }
@@ -887,10 +880,7 @@ export class TuiShell {
     const at = this.waiting()
       .filter((n) => (n - this.view.cursor) * dir > 0)
       .toSorted((a, b) => (a - b) * dir)[0];
-    if (at !== undefined) {
-      this.seg = 0;
-      this.setCursor(at);
-    }
+    if (at !== undefined) this.go(at);
   }
 
   /** Paint the body. While a change glows, its slabs sit between their color and what lies under
@@ -1159,8 +1149,7 @@ export class TuiShell {
                 this.draw("INVALID LINE");
                 return;
               }
-              this.seg = 0;
-              this.setCursor(line);
+              this.go(line);
             },
             close: () => this.close(),
           }),
@@ -1173,22 +1162,17 @@ export class TuiShell {
         }
         // The page moves behind the popup as the selection does; escape puts it back.
         const { cursor, offset, skip } = this.view;
-        const back = { seg: this.seg, row: this.row };
-        const undo = () => {
-          this.view = { ...this.view, cursor, offset, skip };
-          this.seg = back.seg;
-          this.row = back.row;
-        };
-        const go = (x: string) => {
-          undo();
-          this.land(Number(x.slice(3)), back.row);
-        };
+        const { seg, row } = this;
+        const go = (x: string) =>
+          this.go(Number(x), 0, "hold", this.prefs.land === "cursor" ? (row ?? 0) : 0);
         this.open(
           new Palette(
             this.renderer,
             go,
             () => {
-              undo();
+              this.view = { ...this.view, cursor, offset, skip };
+              this.seg = seg;
+              this.row = row;
               this.close();
               this.draw();
             },
@@ -1324,16 +1308,15 @@ export class TuiShell {
       case "prevComment":
       case "nextAgent":
       case "prevAgent":
-        this.view = (id.startsWith("next") ? nextComment : prevComment)(
-          this.view,
-          total,
-          this.store,
-          this.doc,
-          id.endsWith("Agent") ? (c) => c.agent === true : undefined,
+        this.go(
+          (id.startsWith("next") ? nextComment : prevComment)(
+            this.view,
+            total,
+            this.store,
+            this.doc,
+            id.endsWith("Agent") ? (c) => c.agent === true : undefined,
+          ).cursor,
         );
-        this.seg = 0;
-        this.row = undefined;
-        this.draw();
         return;
       case "reply":
         this.reply();
@@ -1351,16 +1334,12 @@ export class TuiShell {
         }
         // A hidden tail falls back to the previous line's last row; counts land on its first.
         const line = this.view.cursor + (id === "cursorDown" ? n : -n);
-        this.view = {
-          ...this.view,
-          cursor: pin(
-            { line: Math.max(this.view.first ?? 0, line), seg: 0 },
-            total,
-            this.spans(this.lay()),
-          ).line,
-        };
-        this.seg = 0;
-        this.draw();
+        this.go(
+          pin({ line: Math.max(this.view.first ?? 0, line), seg: 0 }, total, this.spans(this.lay()))
+            .line,
+          0,
+          "follow",
+        );
         return;
       }
       this.move(id === "cursorDown" ? 1 : -1, this.prefs.scroll === "page");

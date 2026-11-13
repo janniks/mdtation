@@ -45,10 +45,10 @@ describe("outline", () => {
     assert.deepEqual(
       rows(doc).map((c) => [c.id, c.title, c.keys[0]]),
       [
-        ["at:1", "API", "2"],
-        ["at:2", "  Auth", "3"],
-        ["at:6", "  Limits", "7"],
-        ["at:7", "Tests", "8"],
+        ["1", "API", "2"],
+        ["2", "  Auth", "3"],
+        ["6", "  Limits", "7"],
+        ["7", "Tests", "8"],
       ],
     );
   });
@@ -64,7 +64,7 @@ describe("outline", () => {
     const hits = rows(doc, "api auth");
     assert.deepEqual(
       hits.map((c) => c.id),
-      ["at:2"],
+      ["2"],
     );
     assert.deepEqual(hits[0]!.marks, [0, 1, 2, 3]);
     assert.deepEqual(

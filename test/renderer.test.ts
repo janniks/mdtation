@@ -75,7 +75,7 @@ describe("line numbers", () => {
     const out = render(parseDocument("x"), createViewport(0, 0, 8, 1), {
       numbers: "absolute",
       color: true,
-      highlight: true,
+      highlight: "line",
       markers: [0],
     });
     assert.equal(
@@ -342,7 +342,7 @@ describe("tables in the window", () => {
 describe("highlight the cursor line", () => {
   const doc = parseDocument("aaaa bbbb\nz\n");
   test("the slab spans the pane and leaves the gutter alone", () => {
-    const out = render(doc, createViewport(0, 0, 8, 3), { color: true, highlight: true });
+    const out = render(doc, createViewport(0, 0, 8, 3), { color: true, highlight: "line" });
     assert.deepEqual(out, [
       "\x1b[32m>\x1b[0m \x1b[100maaaa  \x1b[0m",
       "  \x1b[100mbbbb  \x1b[0m",
@@ -358,12 +358,12 @@ describe("highlight the cursor line", () => {
       color: true,
       deco: true,
       marks: false,
-      highlight: true,
+      highlight: "line",
     });
     assert.equal(out[0], "\x1b[32m>\x1b[0m \x1b[100m\x1b[1m\x1b[33mb\x1b[0m\x1b[100m c    \x1b[0m");
   });
   test("plain text mode has no slab to draw", () => {
-    const out = render(doc, createViewport(0, 0, 8, 3), { highlight: true });
+    const out = render(doc, createViewport(0, 0, 8, 3), { highlight: "line" });
     assert.deepEqual(out, ["> aaaa", "  bbbb", "  z"]);
   });
 });
@@ -398,7 +398,7 @@ test("a negative skip shows blank rows above the first line", () => {
 
 test("fresh lines sit on the change slab, the cursor line keeps its own", () => {
   const doc = parseDocument("a\nb\nc");
-  const opts = { color: true, highlight: true, fresh: new Set([0, 1]) };
+  const opts = { color: true, highlight: "line", fresh: new Set([0, 1]) };
   const out = render(doc, createViewport(0, 0, 10, 3), opts);
   assert.ok(out[0]!.includes(SGR.bgLine) && !out[0]!.includes(SGR.bgNew));
   assert.ok(out[1]!.includes(SGR.bgNew));

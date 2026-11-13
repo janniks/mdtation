@@ -3,11 +3,10 @@
 import { BoxRenderable, TextRenderable } from "@opentui/core";
 import type { CliRenderer } from "@opentui/core";
 import { displayWidth } from "../core/unicode.ts";
-import { THEME, ease, mix } from "../core/theme.ts";
+import { FRAME, THEME, ease, mix } from "../core/theme.ts";
 
-/** A notice eases in and out over these ms, redrawn every `FRAME`. */
+/** A notice eases in and out over these ms. */
 const EASE = 240;
-const FRAME = 40;
 
 export class Toast {
   readonly node: BoxRenderable;
@@ -34,14 +33,15 @@ export class Toast {
 
   /** Show `text` on screen row `top`, against the right edge; empty text fades it out. */
   set(text: string, top: number): void {
-    if (text) {
+    const on = text !== "";
+    if (on) {
       this.text.content = ` ${text} `;
       this.node.width = displayWidth(text) + 2;
       this.node.top = top;
       this.node.left = Math.max(0, this.renderer.width - displayWidth(text) - 3);
     }
-    if ((text !== "") !== this.shown) {
-      this.shown = text !== "";
+    if (on !== this.shown) {
+      this.shown = on;
       this.at = Date.now();
       this.tick();
     }

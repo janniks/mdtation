@@ -27,7 +27,7 @@ export function score(query: string, text: string): Hit | null {
   for (let s = t.indexOf(q[0]!); s >= 0; s = t.indexOf(q[0]!, s + 1)) {
     const at = [s];
     let n = (edge(t, s) ? 3 : 0) - s * 0.1 - t.length * 0.01;
-    for (let k = 1; k < q.length && at.length === k; k++) {
+    for (let k = 1; k < q.length; k++) {
       const i = next(t, q[k]!, at[k - 1]!);
       if (i < 0) break;
       n += i === at[k - 1]! + 1 ? 5 : edge(t, i) ? 3 : 0;

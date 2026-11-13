@@ -8,24 +8,25 @@ import { score } from "./fuzzy.ts";
 const FAR = 100;
 
 /** Rows for `query`: the whole outline in file order, indented by level, when it is empty;
- * else the fuzzy matches, best first. Ids are `at:<line>`, the hint is the 1-based line. */
+ * else the fuzzy matches, best first. The id is the heading's line, the hint its 1-based number. */
 export function rows(doc: Document, query = ""): Command[] {
   const min = Math.min(...doc.headings.map((h) => h.level));
   const plain = !query.trim();
   return doc.headings
     .flatMap((h) => {
-      const path = crumb(doc, h.startLine);
-      const lead = path.length - h.text.length;
       const own = score(query, h.text);
+      // The parent path is only looked at when the heading's own text misses.
+      const path = own ? h.text : crumb(doc, h.startLine);
       const hit = own ?? score(query, path);
       if (!hit) return [];
+      const lead = path.length - h.text.length;
       return {
         rank: hit.score - (own ? 0 : FAR),
-        id: `at:${h.startLine}`,
+        id: String(h.startLine),
         title: plain ? "  ".repeat(h.level - min) + h.text : h.text,
         category: "Outline",
         keys: [String(h.startLine + 1)],
-        marks: own ? hit.at : hit.at.flatMap((i) => (i < lead ? [] : [i - lead])),
+        marks: hit.at.map((i) => i - lead).filter((i) => i >= 0),
       };
     })
     .toSorted((a, b) => b.rank - a.rank)

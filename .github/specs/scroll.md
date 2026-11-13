@@ -42,4 +42,10 @@ Research from memory, not checked against current docs.
   - `ctrl+e`, `ctrl+y` do the other one.
 - A section jump: `View > Section jump`. `cursor`: the row stays. `top`: row 0.
 - A passive change (reload, comment, resize, toggle): the row stays. No setting.
-- One function does every step: `move(d, page)` in `src/ui/tui.ts`.
+- One shell method does every motion: `go(line, seg, rule, row)` in `src/ui/tui.ts`.
+  - `jump`: strict fit, margin and refill (`:` line, comment jumps, the notice).
+  - `follow`: the smallest window shift (a step in `cursor` mode, a count move).
+  - `hold`: the line stays on screen row `row`, no refill (a step in `page` mode, a section jump).
+- "Can the page scroll" is `free()` in `src/core/caret.ts`, pure and unit-tested.
+- Not folded in: page keys, `g`, `G` (line-based, refill is the point), click (it sets the row itself), passive changes (`draw(mode, true)`).
+- Open: `:` line and comment jumps could take the `hold` rule too. It is one argument per call site, and a behavior change.

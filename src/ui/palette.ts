@@ -14,6 +14,8 @@ import { COMMANDS } from "../core/commands.ts";
 import type { Command } from "../core/commands.ts";
 import { hint } from "../core/menu.ts";
 import { filter } from "../core/palette.ts";
+import { cut } from "../core/renderer.ts";
+import { displayWidth } from "../core/unicode.ts";
 import { center } from "./overlay.ts";
 import type { Overlay } from "./overlay.ts";
 import { chunk } from "./styled.ts";
@@ -30,7 +32,7 @@ export class Palette implements Overlay {
   private max: number;
   private readonly items: () => readonly Command[];
   private readonly stay: boolean;
-  private readonly rank?: (query: string) => Command[];
+  private readonly find: (query: string) => Command[];
   private readonly move?: (id: string) => void;
   private readonly first: number;
 
@@ -57,10 +59,10 @@ export class Palette implements Overlay {
     this.renderer = renderer;
     this.items = opts.items ?? (() => COMMANDS);
     this.stay = opts.stay ?? false;
-    this.rank = opts.rank;
+    this.find = opts.rank ?? ((q) => filter(this.items(), q));
     this.move = opts.move;
     this.hits = this.find(opts.query ?? "");
-    this.sel = this.first = Math.min(opts.sel ?? 0, Math.max(0, this.hits.length - 1));
+    this.sel = this.first = opts.sel ?? 0;
     this.inner = Math.min(opts.width ?? 48, Math.max(24, renderer.width - 4));
     this.max = Math.max(1, Math.min(this.hits.length, renderer.height - 5));
     const height = this.max + 4 + (this.stay ? 1 : 0);
@@ -122,10 +124,6 @@ export class Palette implements Overlay {
     this.draw();
   }
 
-  private find(query: string): Command[] {
-    return this.rank?.(query) ?? filter(this.items(), query);
-  }
-
   private moved(): void {
     const c = this.hits[this.sel];
     if (c) this.move?.(c.id);
@@ -137,9 +135,8 @@ export class Palette implements Overlay {
     this.hits.slice(from, from + this.max).forEach((c, i) => {
       // Settings rows carry their value, not a chord: show it verbatim, like the menu does.
       const h = this.stay ? `[${c.keys[0] ?? ""}]` : hint(c.keys[0]);
-      const room = this.inner - h.length - 5;
-      const title = c.title.length > room ? `${c.title.slice(0, room - 1)}…` : c.title;
-      const pad = " ".repeat(this.inner - title.length - h.length - 4);
+      const title = cut(c.title, this.inner - h.length - 5);
+      const pad = " ".repeat(this.inner - displayWidth(title) - h.length - 4);
       // Letters a fuzzy query matched are bold; a row without marks stays one chunk.
       const row = c.marks?.length
         ? [
