@@ -363,21 +363,42 @@ Kept compatible for later:
 
 ## Storage
 
-One document at a time, one record.
+One document at a time.
 
 - the session
-  - where: IndexedDB, one record
-  - shape: `{ v, name, text, file, spots, versions, head, kept, events, seq, seen, sent, saved, secret }`
+  - where: IndexedDB, store `session`, one record
+  - shape: `{ v, name, text, file, spots, head, kept, events, seq, seen, sent, saved, secret }`, without the versions
+- the versions
+  - where: IndexedDB, store `versions`, one record per version, key `n`
+  - shape: `{ n, at, by, name?, from?, began, text }`, whole text
 - the previous session
-  - where: IndexedDB, one spare record
-  - shape: the same, kept until the next replace
+  - where: IndexedDB, one spare record, written whole once on replace
+  - shape: the session with its versions
 - view prefs
   - where: `localStorage`, guarded
   - shape: small json
 
 - The job of storage is to survive a reload or a crashed tab, nothing more.
-- IndexedDB, written whole after each change, debounced.
-  One `get` on load, one `put` on change, about twenty lines in `web/src/db.ts`, no library.
+- Measured (`research/web-storage.md`, headless Playwright builds of Chromium 158, Firefox 158 and WebKit 27.2, 200 kB document, 50 versions):
+  - one record holding every version (10 MB): 52 to 80 ms per save in Chromium, 160 to 250 ms in Firefox, 70 to 100 ms in WebKit, and the main thread is blocked up to 111 ms.
+  - one version record (200 kB): 1 to 4 ms in all three, main thread blocked 2 ms or less.
+  - the one-record design fails the plan's first spike 6 pass (under 100 ms) in Firefox at 200 kB and everywhere at 1 MB.
+- So: one record per version, plus one session record without the versions.
+  The size of a write was the problem, not the size on disk (8.4 MB in Chromium, 8.5 MB in Firefox, 19.7 MB in WebKit for 50 versions).
+- A save, debounced, is one write transaction: the session, the versions new or changed, deletes for the ones retention dropped.
+  A load is one read transaction: `get` the session, `getAll` the versions (20 to 50 ms for 50 versions of 200 kB, measured).
+- In memory the state stays `{ versions, head }`, so nothing above `db.ts` changes.
+- About thirty lines in `web/src/db.ts` (assumed), no library: `idb` and Dexie save nothing on thirty lines.
+- `durability: "relaxed"` is not worth a line: it is already the default in the three browsers (looked up) and measured no faster.
+- Phase 1 was built with one record, and phase 2 changes it.
+  A record stored by phase 1 is not migrated: no migration code while users are few.
+- The next step up, only if bytes matter: gzip each version with `CompressionStream`, about 6 lines, 2.6 times smaller.
+  Then a line table, about 15 lines, 9 to 12 times smaller.
+- Rejected on measured numbers: diff libraries (a whole-document agent rewrite costs 230 ms to 4.5 s per write), text CRDTs (24 kB to 1.2 MB gzip for no fewer bytes than the line table).
+- Document size, resolving two statements that disagreed:
+  - a typical document is tens of kilobytes (assumed, spike 9's census records the real sizes), and at that size either layout is fast.
+  - 200 kB is the size the design is tested at, and 1 MB is the relay's body cap.
+- Still waits on real Chrome, Safari and Firefox: spike 6 as redefined in the plan (save under 20 ms median and 50 ms worst, `put()` blocking under 5 ms).
 - Not `sessionStorage` or `localStorage`: both cap near 5 MB of text, and fifty whole-text versions of a large document pass that.
 - `file` is what `CommentStore.toJSON()` gives, `spots` is where each thread was made (version and line), `seen` is the one cursor.
 - Opening another document replaces the session, after offering the bundle.
@@ -388,6 +409,7 @@ One document at a time, one record.
   - Replacing the session moves the old one to the spare record, and "bring back the previous document" restores it.
 - A failed write shows a plain message and keeps the text on screen.
 - Offline: one small hand-written service worker caches the built files, so a reload without network still opens.
+  Phase 1 did not build it, phase 6a does.
   No manifest, no install prompt, no plugin.
 
 Taking it out:
@@ -418,9 +440,10 @@ One abstraction.
 - Restore appends a copy of the old version at the tip, with `from`.
   It never deletes.
 - Whole snapshots, no deltas.
-  A document is tens of kilobytes, and a delta chain is code and a way to lose data.
+  Confirmed by measurement: once each version is its own record, a whole 200 kB version writes in 1 to 4 ms, and a delta chain is code and a way to lose data.
 - Kept: every named version, plus the newest 50 unnamed.
   A session is hours, not months.
+  With one record per version this bounds disk (about 10 to 25 MB) and load time, not write time.
 - Never dropped, whatever the count: version 1 (the paste), the last human version before an agent version, and any version a thread was made on.
 - Undo and redo in the toolbar are open, the owner decides.
   - The owner asked for "undo redo probably".
@@ -504,7 +527,7 @@ Where a machine earns its place:
 - Thread: no machine.
   It is data (the comments) plus one open flag and a draft string in `useState`.
 
-The helpers, in `web/src/machine.ts`:
+The helpers: `machine` in `web/src/machine.ts` (phase 5), `never` in `web/src/wire.ts` (as built in phase 1):
 
 ```ts
 // A step is pure: state and event in, next state and commands out.
@@ -649,6 +672,10 @@ const link = machine<Link, Event, Command>({ at: "off" }, step, run);
 - The exact types and signatures are in the plan under Seams.
 - So a comment made by click and one made by the agent take the same path.
 - `web/src/serve.ts` is the only code that knows about requests: it maps a call to an op and an answer to a status and body.
+- As built: phase 1 has no Jotai and no `atoms.ts`.
+  One owner in `App.tsx` holds the session in `useState` over a tagged union, which is the convention below taken at its word.
+  The atoms above arrive in phase 5, the first phase where state is written from outside a component.
+  Until then the document and one `act` function are passed as props.
 - Conventions (owner's stated preference, `lamp-press/CONVENTIONS.md` and `nextjs-template/CONVENTIONS.md`):
   - Component `useState` by default, one owner per piece of UI state.
   - An atom only when state crosses unrelated components or non-component code.
@@ -810,7 +837,8 @@ Bound to the owner's recent repos:
 - Steps that return commands as data, as `amoled-buddy/packages/content-schema/src/runtime/reducer.ts`.
 - Guarded, namespaced `localStorage`, as the same `theme.ts`.
 - Download by object URL, as `changeview/apps/try/src/main.ts` lines 149 to 155.
-- `vitest` in `web/` and `relay/`.
+- Tests run with `node --test`, as phase 1 built it, with `fake-indexeddb` injected for storage.
+  No test framework.
 - Plain CSS with variables as tokens, no component kit.
   The owner's Preact repos do this, and shadcn was rejected for Preact.
 - Strict TypeScript: `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `erasableSyntaxOnly` (no `enum`, `namespace` or parameter properties), no `any`, no widening assertions (`portallist-new/AGENTS.md`).
@@ -974,15 +1002,15 @@ Safety is the socket.dev check the plan requires before a package is added: scor
 No package has been checked yet, because nothing has been installed by this spec.
 
 - UI library
-  - choice: Preact 11.2.0, 5.0 kB
+  - choice: Preact, installed as 11.1.1
   - decided by: size, and that Jotai works under `preact/compat`
-  - status: size looked up, compat waits on spike 1
-  - safety: `preact`, `@preact/preset-vite`, `vite`: check waits on phase 1's install
+  - status: built in phase 1, first load 53,192 bytes gzip in all (measured), compat with Jotai waits on spike 1 or phase 5
+  - safety: `preact@11.1.1` (published 2026-10-31), `vite@8.3.5` (2026-10-21), `typescript@5.9.3` (2025-09-30), `fake-indexeddb@6.2.7` (2026-10-30), `@types/node` being added; socket.dev answered HTTP 403 to the builder and to the reviewer, so registry facts stand in; installed through the owner's `socket npm` alias, which reported no new risks; exact pin, no install scripts, repository verified
 - state
-  - choice: Jotai 3.0.2, 3.3 kB
-  - decided by: owner's habit, size
-  - status: looked up
-  - safety: `jotai`: check waits on phase 1's install
+  - choice: `useState` in one owner now, Jotai 3.0.2 (3.3 kB, looked up) when state is first written from outside a component
+  - decided by: owner's stated preference, size, and about 6.8 kB left in the first-load budget
+  - status: phase 1 built without it, it is added in phase 5
+  - safety: `jotai`: not installed, check waits on phase 5
 - machines
   - choice: transition functions behind atoms, as a default
   - decided by: lines, gzip and test clarity of four shapes: transition functions, plain atoms with conventions, `@xstate/store` 4.1 kB, XState 14.5 kB; the owner's preference for atoms and small machines breaks a tie
@@ -1004,10 +1032,10 @@ No package has been checked yet, because nothing has been installed by this spec
   - status: waits on spike 3, whole-package sizes looked up but not the measure
   - safety: none added; `valibot`, `zod` checked in spike 3
 - renderer
-  - choice: `markdown-it`, 41 kB
+  - choice: `markdown-it`, about 43.8 kB of the first load
   - decided by: source lines on block tokens, `marked` (15 kB) has none
-  - status: looked up
-  - safety: `markdown-it`: check waits on phase 1's install
+  - status: built in phase 1, size measured in the build
+  - safety: `markdown-it@15.0.3` (published 2026-10-16); socket.dev answered HTTP 403 to the builder and to the reviewer, so registry facts stand in; installed through the owner's `socket npm` alias, which reported no new risks; exact pin, no install scripts, repository verified
 - editor
   - choice: edit the formatted page, block style, lighter than Notion; library not chosen
   - decided by: direction by the owner; library by round trip (0 lines changed unedited, one line for a one-word edit), caret across an outside rewrite, line mapping, gzip, safety, Preact fit
@@ -1039,14 +1067,14 @@ No package has been checked yet, because nothing has been installed by this spec
   - status: measured (`wc -l`, grep)
   - safety: no package
 - storage
-  - choice: one IndexedDB record
-  - decided by: 50 versions of a 200 kB text are 10.3 MB, over the 5 MB of `localStorage`
-  - status: size measured (node script), browser write time waits on spike 6
-  - safety: no package
+  - choice: one IndexedDB record per version plus one session record, whole text
+  - decided by: per save at 200 kB and 50 versions, one 10 MB record takes 52 to 80 ms (Chromium), 160 to 250 ms (Firefox), 70 to 100 ms (WebKit), one version record 1 to 4 ms
+  - status: measured in headless builds (`research/web-storage.md`), real Chrome, Safari and Firefox wait on spike 6
+  - safety: no package; `idb`, Dexie, diff libraries and CRDTs rejected on measured size and write time
 - version keep
   - choice: 50 unnamed
-  - decided by: the same 10.3 MB and its write time
-  - status: waits on spike 6
+  - decided by: disk (8.4 to 19.7 MB for 50 versions of 200 kB) and load time (20 to 50 ms), no longer write time
+  - status: measured in headless builds, real Safari disk waits on spike 6
   - safety: no package
 - PDF
   - choice: print CSS
@@ -1197,6 +1225,9 @@ Checked on the web for Connect, 2026-11-15: the unary POST and GET forms, the st
 From memory: that the generic Connect handlers can run on a Worker.
 
 Checked on the web in the first round, 2026-11-15: Chrome's local network permission covers loopback, WebKit bug 171934 is open, bundle sizes, Durable Objects free tier numbers.
+
+Measured since, 2026-11-15: storage layouts in headless Chromium, Firefox and WebKit (`research/web-storage.md`), the anchor round trip through `src/core` (node script), and phase 1 as built (53,192 bytes gzip first load, 57 tests, 565 source lines before the review fixes).
+Waits on real browsers: spike 6 as redefined.
 
 Measured or looked up for this round, 2026-11-15: package sizes from the Bundlephobia API (`effect`, `xstate`, `@xstate/store`, `robot3`, `jotai-xstate`, `zod`, `valibot`, `arktype`, `jotai`, `preact`, `dompurify`), library use in the sibling repos by grep, 646 lines of borrowed core by `wc -l`, and a node script that built a session record with 50 versions of a 200 kB text (10.3 MB as json, 18.5 ms to stringify, 3.8 ms to clone, Node 24).
 

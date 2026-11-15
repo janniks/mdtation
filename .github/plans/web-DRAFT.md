@@ -54,6 +54,7 @@ Rules:
 - Write the listed tests first, see them fail, then the code.
 - Pure core, effects at the edge: `apply`, `step` and every helper they call are pure and take time and ids as arguments.
   Only `db.ts`, `pipe.ts`, `save.ts` and a machine's `run` touch the outside.
+- Tests run with `node --test src/*.test.ts`, as phase 1 built it: no test framework, and a property test is a seeded loop, not a library.
 - Parse at the two trust edges (agent requests, the stored record and bundles), trust types past them.
 - Every `switch` over a union ends in `never(x)`.
 - Errors are values (owner's stated preference).
@@ -66,6 +67,9 @@ Rules:
 - State (owner's stated preference).
   - `useState` by default, one owner per piece of UI state.
   - An atom only for state that crosses unrelated components, and every atom lives in `atoms.ts`.
+  - As built, phase 1 has one state owner: `useState` over a tagged union in `App.tsx`, no Jotai, no `atoms.ts`.
+    Phases 2 and 3 keep that owner and pass the document and one `act` function as props.
+    Phase 5 is the first with state written from outside a component (a request from the relay), so it adds Jotai and `atoms.ts`.
   - No stored copy of anything derivable.
   - A mode is one tagged union, never booleans.
   - Navigation state (source or page, the peeked version) lives in the URL hash, the room token never does.
@@ -124,8 +128,8 @@ Order A, the default: the relay path first.
 
 ```
 wave A, all at once:   spikes 1 to 16 (one folder each), phase 4 after spike 4
-wave B:                phase 1 (after spikes 1, 5, 6)
-wave C, at once:       phase 2 (after spike 16), phase 3, phase 6a
+wave B:                phase 1 (built and reviewed, fixes in progress)
+wave C, one by one:    phase 2 (after spike 16), then phase 3, then phase 6a
 wave D:                phase 5 (after 2, 3, 4 and spikes 2, 3, 7, 11, 12, 14, 15)
 wave E:                phase 6b, and phase 1b if wanted
 ```
@@ -135,7 +139,7 @@ Order B, if the owner says the users are mostly in chat apps (spec, open questio
 ```
 wave A, all at once:   spikes 1 to 16, without spike 4
 wave B:                phase 1
-wave C, at once:       phase 2, phase 3, phase 6a
+wave C, one by one:    phase 2, then phase 3, then phase 6a
 wave D:                phase 1b (after 2, 3 and spike 13)
 wave E:                spike 4, phase 4, then phase 5, then 6b
 ```
@@ -144,36 +148,35 @@ wave E:                spike 4, phase 4, then phase 5, then 6b
 - Spikes 8, 12 and 13 need people as raters, the build agent prepares the material and the owner runs the session.
 - Spikes share no files, each has its own folder.
 - Phase 4 touches only `relay/`.
-- Phases 2 and 3 share no files: phase 1 creates the slots and stubs each of them fills.
-- Phase 6a (bundle) touches `bundle.ts` and `Menu.tsx` only.
-- Phase 5 is alone in its wave: it touches `Page.tsx`, `App.tsx` and `atoms.ts`.
+- Phases 2, 3 and 6a are serialized, not parallel.
+  Phase 1 built no stubs, so all three edit `App.tsx`, and phases 2 and 6a both change `db.ts`.
+  The parallel work that remains is the spikes and `relay/` beside everything in `web/`.
+- Who edits the shared files, in order:
+  - `App.tsx`: phase 2 (state goes through `apply`, mounts `Versions` and `Edit`), then phase 3 (mounts `Margin`), then phase 6a (bundle drop, the notices), then phase 5 (state moves to atoms, mounts `Connect` and `Banner`).
+  - `wire.ts`: carries the full Seams types after phase 1's fixes.
+    Phase 2 owns any change a spike forces, phase 3 makes none, phase 5 owns the rest.
+  - `apply.ts`: created by phase 2 with the version ops, phase 3 adds the thread ops.
+  - `db.ts`: phase 2 (one record per version), then phase 6a (the spare slot).
+  - `Menu.tsx`: phase 2 adds nothing, phase 6a adds the bundle and the notices.
+- Phase 5 is alone in its wave.
 - v1 is phases 1 to 6, phase 1b is optional, live blocks are unscheduled.
 - Every phase has one user-outcome number under Accept, beside its sizes and test counts.
 
 File ownership:
 
-- `web/src/wire.ts`, `atoms.ts`, `apply.ts`, `parse.ts`, `db.ts`, `render.ts`, `save.ts`, `keys.ts`, `App.tsx`, `Page.tsx`, `Menu.tsx`, `styles.css`, `print.css`
-  - created in: 1
-  - filled or changed in: 5 changes `Page.tsx`, `App.tsx`, `atoms.ts`
-- `web/src/versions.ts`, `Versions.tsx`, `versions.css`
-  - created in: 1 as stubs
-  - filled or changed in: 2
-- `web/src/Edit.tsx`, `editor.ts`, `patch.ts`, `diff.ts`
+- `web/src/wire.ts`, `parse.ts`, `db.ts`, `render.ts`, `save.ts`, `keys.ts`, `main.tsx`, `App.tsx`, `Page.tsx`, `Menu.tsx`, `styles.css`, `print.css`
+  - created in: 1 (`Menu.tsx` by the review fixes)
+  - changed in: see the list above
+- `web/src/apply.ts`, `versions.ts`, `Versions.tsx`, `versions.css`, `Edit.tsx`, `editor.ts`, `patch.ts`, `diff.ts`
   - created in: 2
 - `web/src/threads.ts`, `Margin.tsx`, `margin.css`
-  - created in: 1 as stubs
-  - filled or changed in: 3
-- `web/src/Connect.tsx`, `connect.css`
-  - created in: 1 as stubs
-  - filled or changed in: 5
-- `web/src/Banner.tsx`
+  - created in: 3
+- `web/src/bundle.ts`, `web/public/sw.js`
+  - created in: 6a
+- `web/src/atoms.ts`, `machine.ts`, `link.ts`, `pipe.ts`, `route.ts`, `serve.ts`, `token.ts`, `agent.txt`, `Connect.tsx`, `connect.css`, `Banner.tsx`
   - created in: 5
-- `web/src/Copy.tsx`
+- `web/src/Copy.tsx`, `copy.ts`
   - created in: 1b
-- `web/src/machine.ts`, `link.ts`, `pipe.ts`, `route.ts`, `serve.ts`, `token.ts`, `agent.txt`
-  - created in: 5
-- `web/src/bundle.ts`
-  - created in: 6a, which also changes `db.ts` and `Menu.tsx`
 - `relay/**`
   - created in: 4
 
@@ -248,7 +251,7 @@ export class Fault extends Error {
 ```
 
 ```ts
-// web/src/apply.ts          pure, the only way a Doc changes
+// web/src/apply.ts          pure, the only way a Doc changes, created in phase 2
 export function apply(doc: Doc, op: Op, ctx: Ctx): Out | Fault;
 export function blank(name: string, text: string, ctx: Ctx): Doc;
 
@@ -279,8 +282,14 @@ export function mount(el: HTMLElement, text: string, on: (text: string, changes:
 export function record(x: unknown): Doc | Fault;                // Fault(400) names the bad field
 
 // web/src/db.ts             effect
-export function load(): Promise<Doc | Fault | null>;
-export function save(doc: Doc): Promise<Fault | null>;
+interface Opts { idb?: IDBFactory }                              // injected in tests, as built
+// phase 1, as built: one record in the store `session`.
+// phase 2: stores `session` (the Doc without `versions`) and `versions` (one record per version, key `n`).
+export function load(opts?: Opts): Promise<Doc | Fault | null>;                    // one read transaction: get the session, getAll the versions
+export function save(doc: Doc, last: Doc | null, opts?: Opts): Promise<Fault | null>;   // one write transaction: the session, versions new or changed since `last`, deletes for the dropped
+// phase 6a
+export function spare(opts?: Opts): Promise<Doc | Fault | null>;
+export function swap(doc: Doc, opts?: Opts): Promise<Fault | null>;
 
 // web/src/render.ts         pure
 export function render(text: string, opts?: { images?: boolean; views?: Record<string, View> }): string;   // html, blocks carry data-line
@@ -288,12 +297,14 @@ export type View = (body: string, line: number) => string;      // a fenced bloc
 
 // web/src/save.ts           effect
 export function download(name: string, body: string, type: string): void;
-export function print(title: string, html?: string): void;      // html = an old version, printed without restoring
+export function print(title: string, html?: string): void;      // built as print(title); phase 2 adds html, an old version printed without restoring
+
+// web/src/wire.ts           as built
+export function never(x: never): never;                         // the one throw: a bug
 
 // web/src/machine.ts        phase 5
 export type Step<S, E, C> = (state: S, event: E) => [S, C[]];
 export function machine<S, E, C>(start: S, step: Step<S, E, C>, run: (cmd: C, send: (e: E) => void) => void);
-export function never(x: never): never;                         // the one throw: a bug
 
 // web/src/pipe.ts           effect, the transport seam
 export interface Request { id: string; method: string; path: string; query: Record<string, string>; body: string }
@@ -398,13 +409,27 @@ Imported from `src/core`, by relative path, nothing else:
 - Feeds: PDF, and `print.css` in phase 1 starts from this stylesheet.
 - If it fails: name the browser and the defect, and price a PDF library for that case only.
 
-### Spike 6: storage
+### Spike 6: storage, redefined
 
-- Build: a page that writes one IndexedDB record with 50 versions of a 200 kB text (10.3 MB as json, measured) on every keystroke burst.
-- Measure in Chrome, Safari and Firefox: write time, read time, and dropped keystrokes while a write runs.
-- Pass: a write under 100 ms, a read under 200 ms, no dropped keystroke.
+Source: `research/web-storage.md`, scripts and raw results in `research/web-lab/storage/`.
+
+- Already measured, in headless Playwright builds (Chromium 158, Firefox 158, WebKit 27.2 GTK, which is not Safari), 200 kB document, 50 versions:
+  - one record with all versions (10 MB): 52 to 80 ms in Chromium, 160 to 250 ms in Firefox, 70 to 100 ms in WebKit per save, main thread blocked up to 111 ms.
+  - one version record (200 kB): 1 to 4 ms in all three, main thread blocked 2 ms or less.
+  - so the old spike (one record, under 100 ms) fails in Firefox at 200 kB and everywhere at 1 MB, and passes at 50 kB (13, 41 and 18 ms).
+  - `durability: "relaxed"` changed nothing: it is not worth a line.
+- Decision taken from those numbers: one record per version plus one session record, whole text, no deltas, no CRDT, no wrapper library.
+- Still to run, in real Chrome, Safari (macOS and iOS) and Firefox, 30 saves each, on the two-store layout:
+  - Pass: save transaction under 20 ms median and under 50 ms worst, and `put()` blocks the main thread under 5 ms.
+  - Load from `indexedDB.open` to state in memory under 100 ms.
+  - Typing 20 characters a second for 30 s with a save every 300 ms: no dropped character, no frame over 50 ms caused by storage.
+  - Disk after 50 versions under 30 MB in real Safari (`navigator.storage.estimate()`).
+  - Kill the tab 100 ms after an edit, ten times: `head` always names a stored version.
+  - A private window either works until closed or shows the plain message.
+  - Record the one-record layout once, to keep the comparison.
 - Feeds: storage, `KEEP`.
-- If it fails: one record per version, or `KEEP = 20`.
+- If it fails on bytes: gzip each version with `CompressionStream` (about 6 lines, 2.6 times smaller), then a line table (about 15 lines, 9 to 12 times smaller).
+  If load fails: load the session first and the versions when the picker opens.
 
 ### Spike 7: agents and the prompt
 
@@ -506,58 +531,34 @@ Imported from `src/core`, by relative path, nothing else:
 
 A static page that turns pasted markdown into a clean document and a good PDF, and survives a reload.
 
-Brief:
+Status: built and reviewed, review fixes in progress.
+Later phases start from what exists, listed here, not from an earlier draft of this plan.
 
-- Starts from an empty repo folder `web/`, modelled on `changeview-site` (`vite.config.ts`, `tsconfig.json`, `src/main.tsx`, `src/styles.css` lines 1 to 62 for tokens).
-- This phase also creates the stubs later phases fill, so they never edit the same file.
-  A stub component returns `null`, a stub function returns `new Fault(501, "not built")`.
-- Changed after this phase started, to be folded in by the builder or at review:
-  - failures are returned (`Fault | T`), not thrown, and `Fault` has no parameter property.
-  - `page` is read from the URL hash, and `web/.npmrc` exists.
-  - `wire.ts` follows Seams as it now stands (`spots`, `kept`, `seen` as one number, `sent`, `saved`, `images`, `began`).
-  - `render` takes `opts`: remote images are not loaded unless `images` is set, and a fenced block can be handed to a view.
-  - the `store` atom is `placed(doc)`, not a rebase.
-- The read view stays as it is, the editor of phase 2 is a separate surface.
-- `print.css` starts from spike 5's stylesheet if it exists.
-- No network after load, no relay, no comments, no editing yet.
+As built:
 
-Files:
-
-- `web/package.json`: private, scripts `dev`, `build`, `typecheck`, `test`.
-- `web/vite.config.ts`, `web/tsconfig.json`, `web/index.html` (with the content security policy).
-- `web/src/main.tsx`: mounts `App`, registers the service worker.
-- `web/src/App.tsx`: toolbar, `<Page />`, and the slots `<Margin />`, `<Versions />`, `<Connect />`, `<Menu />`.
-- `web/src/Page.tsx`: the rendered document, or the paste and drop target when there is none.
-- `web/src/Menu.tsx`: download markdown, PDF.
-- `web/src/wire.ts`: exactly as in Seams.
-- `web/src/apply.ts`: `blank`, and `apply` as a `switch` that hands version ops to `version` and thread ops to `thread`, ending in `never`.
-- `web/src/versions.ts`: stub `version`, with `put` working (append a version, set `head` and `text`).
-- `web/src/threads.ts`: stubs.
-- `web/src/parse.ts`: `record`.
-- `web/src/db.ts`: one IndexedDB record, `load` and `save`.
-- `web/src/atoms.ts`: `doc`, `text`, `store`, `rows`, `versions`, `page`, and `act`, a write atom that runs `apply`, sets `doc` and saves (debounced).
-- `web/src/render.ts`: `markdown-it` with `html: false`, link schemes limited, `data-line` from `token.map`.
-- `web/src/save.ts`: `download`, `print`.
-- `web/src/keys.ts`: `j`, `k`, `/`, `?`.
-- `web/src/styles.css`, `web/src/print.css`.
-- `web/src/Margin.tsx`, `Versions.tsx`, `Connect.tsx`: stubs returning `null`.
-- `web/src/margin.css`, `versions.css`, `connect.css`: empty.
-- `web/public/sw.js`: cache first for the built files.
-
-Tests first:
-
-- `render.test.ts`: every block of `test/tour.md` carries the right `data-line`.
-  The injection fixture (`<script>`, `javascript:` and `data:` links, `onerror=`, raw HTML, an `<iframe>`) renders as text or is dropped.
-- `parse.test.ts`: a good record passes, each missing or mistyped field returns a `Fault` with a message naming it.
-- `apply.test.ts`: `blank` then `put` gives one more version, `head` on it, `text` equal.
-- `db.test.ts`: `save` then `load` returns an equal record (with `fake-indexeddb` or happy-dom's store, whichever needs no extra config).
+- `web/package.json`: private, exact pins, scripts `dev`, `build`, `preview`, `typecheck`, `test` (`node --test src/*.test.ts`).
+  `web/.npmrc` holds `ignore-scripts=true`, `min-release-age=14`, `save-exact=true`.
+- Dependencies: `preact`, `markdown-it`, and for development `vite`, `typescript`, `fake-indexeddb`, with `@types/node` being added.
+  No Jotai.
+- `web/src/App.tsx`: the one state owner, `useState` over a tagged union (`loading`, and the states after it).
+  No `atoms.ts`, no `apply.ts`.
+- `web/src/wire.ts`: `Doc`, `Fault` and `never`.
+  The full Seams types arrive with the fixes.
+- `web/src/render.ts`: `render(text, opts)` with guarded `views` and blocked remote images, plus `pictures` and `title`.
+- `web/src/db.ts`: `load(opts)` and `save(doc, opts)` on one record, with an optional injected `idb`.
+- `web/src/parse.ts`, `save.ts` (`download`, `print(title)`), `keys.ts`, `Page.tsx`, `main.tsx`, `styles.css`, `print.css`.
+- `web/src/Menu.tsx`: its own file after the fixes.
+- Not built: stubs for later phases, a service worker, `apply`, versions.
+  The offline box moved to phase 6a, which builds the service worker.
+- Measured before the fixes: first load 53,192 bytes gzip, of which `markdown-it` is about 43.8 kB, 57 tests, 565 source lines.
+  That leaves about 6.8 kB of the 60 kB budget for everything later phases put in the first load.
+  Later phases load their surfaces lazily where they can, and report the figure rather than trim to hide it.
 
 Accept:
 
 - [ ] Paste or drop `test/tour.md`: it renders, headings, lists, tables, code, task boxes.
 - [ ] Reload, or kill and reopen the tab: the document is still there.
 - [ ] Pasting a second document asks first, then replaces the session.
-- [ ] With the network off after one load, the app opens and works.
 - [ ] The built `dist` works from `python3 -m http.server` as well as from a host.
 - [ ] PDF in Chrome, Firefox and Safari: selectable text, working links, no app chrome, light colors.
 - [ ] No heading is the last line of a page, and code blocks and tables that fit are not split.
@@ -580,14 +581,12 @@ Review:
 - Dependencies: every package added in this phase has a socket.dev entry in the spec's "safety" field, an exact pinned version at least 14 days old, a name matching its official repository, and a lockfile entry.
   Scripts were off at install, or the reason is in the report.
   Ask of each one whether the phase could do without it.
-- Invariants: `apply` and everything it calls are pure (no `Date.now`, `Math.random`, `fetch`, `indexedDB` or atom access inside).
-  `doc.text` always equals the text of version `head`.
-  `render` never emits raw HTML from the source.
-  Nothing imports from `src/` except the six core modules.
+- Invariants: `render` never emits raw HTML from the source.
+  Nothing imports from `src/` except the core modules named under Seams.
+  One owner for the session state.
 - Re-measure: gzip of the first-load script against 60 kB, lines in `web/src`, test count, and that all tests fail when the implementation line is removed for two tests of your choice.
 - Sibling sweep: every place that turns text into HTML or into an attribute (`innerHTML`, `dangerouslySetInnerHTML`, `href`, `title`).
   Every `localStorage` and IndexedDB access is guarded.
-  Every stub named in Files exists, so phases 2, 3, 5 and 6 need no new file in `App.tsx`.
 - Print: open the three saved PDFs, or make them, and check the Accept lines by eye.
 
 ## Phase 2: edit and versions
@@ -615,7 +614,18 @@ Brief:
 - Restore and undo never delete.
 - The editor's own undo key stays the editor's, per keystroke.
   The toolbar's undo and redo walk versions, and are an open question (spec, question 7): build them, and pin the two edge cases with tests.
-- Owns only: `versions.ts`, `Versions.tsx`, `versions.css`, `Edit.tsx`, `editor.ts`, `patch.ts`, `diff.ts` and their tests.
+- This phase creates `apply.ts`: phase 1 has none.
+  State stays in `App.tsx` (`useState`), and every change goes through `apply` by one `act` function passed as a prop.
+  No Jotai yet.
+- This phase owns the storage change, from `research/web-storage.md`:
+  - two stores in one database: `session` (the `Doc` without `versions`) and `versions` (one record per version, key `n`).
+  - a save is one write transaction: the session, the versions new or changed since the last save, deletes for the ones retention dropped.
+  - measured, headless builds: 1 to 4 ms per 200 kB version record, against 52 to 250 ms for one 10 MB record.
+  - whole text, no deltas, no CRDT, no wrapper library, no `durability` option.
+  - a record stored by phase 1 is not migrated.
+    The database version goes to 2 and the old store is cleared on upgrade, because there are no users yet and no migration code is written while users are few.
+- Owns: `apply.ts`, `versions.ts`, `Versions.tsx`, `versions.css`, `Edit.tsx`, `editor.ts`, `patch.ts`, `diff.ts` and their tests.
+  Changes: `db.ts`, `parse.ts` (the record's new fields), `save.ts` (`print` with html), `App.tsx`, and `wire.ts` only if a spike forces it.
 
 Files:
 
@@ -624,6 +634,8 @@ Files:
   A `put`, or an `edit` that closes a burst, appends a `write` event with the changed line ranges.
   `check` appends a `check` event.
   Constants `BURST = 60_000`, `LONG = 300_000`, `CHARS = 2_000`, `KEEP = 50`.
+- `web/src/apply.ts`: `blank`, and `apply` as a `switch` over the version ops, ending in `never`.
+- `web/src/db.ts`: the two-store layout, `load(opts)` and `save(doc, last, opts)` as in Seams.
 - `web/src/diff.ts`: `diff(old, next): Hunk[]`, by line, deletions included.
 - `web/src/patch.ts`: `patch(old, next): { from: number; to: number; insert: string }`, common prefix and suffix.
 - `web/src/editor.ts`: `mount`, the seam in Seams, loaded with `import()` on first use.
@@ -658,6 +670,13 @@ Tests first:
   - the last human version before an agent version survives 60 more appends.
   - a version named in `spots` survives 60 more appends.
   - after every op, `doc.text` equals the head version's text.
+- `db.test.ts`, with `fake-indexeddb` injected:
+  - `save` then `load` returns an equal document, versions in order.
+  - a second `save` after one edit writes one version record and the session, counted on the fake.
+  - a version dropped by retention is deleted from the store.
+  - a database left by phase 1 opens empty, with no error.
+  - a session whose `head` names a missing version returns a `Fault`, not a broken document.
+- `apply.test.ts`: `blank` then `put` gives one more version, `head` on it, `text` equal.
 - `diff.test.ts`: an insert, a delete, a replace, a moved block, equal texts, each against a literal expected list.
   A deleted sentence appears in `gone`.
 - `patch.test.ts`: insert, delete, replace, equal texts, and that applying the patch to `old` gives `next` for 200 random pairs.
@@ -679,6 +698,7 @@ Accept:
 - [ ] An outside `put` while the editor is open keeps the caret in its block.
 - [ ] The editor chunk loads only on first use, and its gzip is reported against 130 kB.
 - [ ] First load is still at most 60 kB gzip.
+- [ ] A save with 50 versions of a 200 kB document takes under 20 ms median in Chrome, Safari and Firefox.
 - [ ] Outcome: over spike 10's 20 documents, an unedited round trip changes 0 lines in at least 19.
 
 Out of scope: comments UI, the relay, the banner, deltas, slash menus and block drag beyond what the pick gives for free, live blocks.
@@ -696,6 +716,8 @@ Review:
   No timer or `Date.now` in `versions.ts`.
   Only `editor.ts` imports the editor library.
   Nothing but markdown text crosses the seam.
+  A save never writes more than the session and the changed versions.
+  `head` always names a stored version, also after a killed tab.
 - Re-measure: the editor chunk and the first load in gzip, the cases in `versions.test.ts` against the spec's rules (at least twenty), and the round trip on three documents of your own.
 - Sibling sweep: every place that compares a version by index instead of by `n`.
   Every place that sets `doc.text` without going through `apply`.
@@ -722,7 +744,10 @@ Brief:
 - A comment by the person has no `author` and `ctx.agent` false, as in the CLI.
 - A thread is data plus one open flag and a draft string in `useState`, there is no thread machine.
 - Line clicks are handled by delegation on `data-line`, inside `Margin.tsx`, so `Page.tsx` is not edited.
-- Owns only: `threads.ts`, `Margin.tsx`, `margin.css` and their tests.
+- Runs after phase 2, not beside it.
+- Owns: `threads.ts`, `Margin.tsx`, `margin.css` and their tests.
+  Changes: `apply.ts` (the thread ops), `App.tsx` (mounts `Margin`), `parse.ts` if a field is missing.
+  No Jotai: the document and `act` arrive as props.
 
 Files:
 
@@ -878,10 +903,11 @@ Brief:
 - The prompt line and `agent.txt` take their wording from spikes 7, 11 and 14 where those exist.
 - The panel says: "anyone with this link can edit the document and talk to your agent", and that text passes through the relay unstored.
 - The app with Connect never pressed makes no network request.
+- Jotai's gzip is reported against what is left of the first-load budget, and `Connect`, `Banner` and the link code load lazily on the first press of Connect.
 
 Files:
 
-- `web/src/machine.ts`: `machine`, `never`.
+- `web/src/machine.ts`: `machine` only, `never` already lives in `wire.ts`.
 - `web/src/token.ts`: `fresh(): string` (32 random bytes, base64url) and `token(secret)`.
 - `web/src/pipe.ts`: `dial`, the only code that opens a socket.
 - `web/src/link.ts`: `Link`, `Signal`, `Cmd`, `step`, and `run` (dial, prove, timer, hang up).
@@ -889,7 +915,9 @@ Files:
 - `web/src/serve.ts`: `serve`, `flush`, and `alive(doc, waits, now): "listening" | "working" | "away"`.
 - `web/src/agent.txt`: the instructions with `{room}`, `{name}`, `{version}`, `{open}`, the trust lines included.
   Also emitted to the site root as `agent.txt`.
-- `web/src/atoms.ts`: the `link` atom, so every atom stays in one file.
+- `web/src/atoms.ts`: created here, with Jotai added as a dependency after its safety check.
+  It holds `doc`, the derived `text`, `store`, `versions`, and `link`.
+  The session state moves out of `App.tsx`, because a relay request changes it from outside any component.
 - `web/src/Connect.tsx`: the one-line prompt, copy, "new link", the three states, the two notices.
 - `web/src/Banner.tsx`: the review banner for an agent version above `kept`.
 - `web/src/connect.css`.
@@ -982,11 +1010,17 @@ Brief:
 - The bundle is the session record without `secret`, as `<name>.bundle.json`.
 - Import goes through `record` from `parse.ts`, which already rejects a bad shape.
 - Loss guards live here too, because the document exists only in this browser.
-- Owns only: `bundle.ts`, `Menu.tsx`, `db.ts` and their tests.
+- Runs after phase 3, not beside it.
+- This phase builds the service worker, which phase 1 did not.
+- The spare slot is one whole record under its own key, written once on replace.
+  That one write may take 50 to 250 ms at 10 MB (measured, headless), which is fine once per replace and not per keystroke.
+- Owns: `bundle.ts`, `public/sw.js` and their tests.
+  Changes: `Menu.tsx`, `db.ts`, `main.tsx` (registers the worker), `App.tsx` (bundle drop, the notices).
 
 Files:
 
 - `web/src/bundle.ts`: `pack(doc): string`, `unpack(text): Doc | Fault`.
+- `web/public/sw.js`: cache first for the built files, hand-written, no manifest.
 - `web/src/Menu.tsx`: "Download bundle", a dropped `.bundle.json` is imported, the notice "not exported since last change", and "bring back the previous document".
   A download or a bundle sets `saved` to `seq`.
 - `web/src/db.ts`: `spare(): Promise<Doc | Fault | null>` and `swap(doc): Promise<Fault | null>`, which moves the current record to the spare slot before writing the new one.
@@ -1003,6 +1037,7 @@ Accept:
 - [ ] Export, clear the site data, import: text, threads and every version are back.
 - [ ] A bundle with a newer `v` is refused with a plain message.
 - [ ] The exported file contains no secret and no token.
+- [ ] With the network off after one load, the app opens and works.
 - [ ] After any change the notice shows, and it clears on a download.
 - [ ] Replace the document by mistake, press "bring back the previous document": it is back, versions and threads included.
 - [ ] Outcome: ten of ten export, clear, import rounds bring back every version and thread.
@@ -1094,3 +1129,10 @@ Each gets its own spec pass first.
 ## Log
 
 One entry per phase, added by the orchestrator: date, phase, commit, first load gzip, test count, note.
+
+- 2026-11-15, phase 1
+  - commit: not yet
+  - first load gzip: 53,192 bytes, `markdown-it` about 43.8 kB of it
+  - tests: 57
+  - lines: 565 in `web/src`, before the fixes
+  - note: built, reviewed, fixes in progress
