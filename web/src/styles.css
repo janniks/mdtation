@@ -1,0 +1,441 @@
+/* Tokens: every visual value lives here, light then dark (.github/specs/web-design.md). */
+:root {
+  color-scheme: light dark;
+
+  /* shell, from site/app/globals.css */
+  --background: light-dark(oklch(0.985 0.005 85), oklch(0.15 0.005 80));
+  --foreground: light-dark(oklch(0.2 0.01 60), oklch(0.94 0.005 85));
+  --card: light-dark(oklch(1 0 0), oklch(0.19 0.005 80));
+  --primary: light-dark(oklch(0.5 0.11 155), oklch(0.82 0.13 150));
+  --muted: light-dark(oklch(0.5 0.01 60), oklch(0.66 0.008 80));
+  --ring: oklch(0.6 0.1 155);
+  --soft: color-mix(in oklab, var(--foreground) 4%, transparent);
+  --softer: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --shadow: 0 8px 28px rgba(20, 22, 28, 0.12), 0 1px 2px rgba(20, 22, 28, 0.08);
+  --pebble: #708574;
+
+  /* document, from src/core/theme.ts */
+  --doc-page: light-dark(#f7f7f2, #1b1d1b);
+  --doc-text: light-dark(#293127, #e8e6df);
+  --doc-muted: light-dark(#66705f, #8a8f8a);
+  --doc-hint: light-dark(#586451, #b3b7b1);
+  --doc-panel: light-dark(#f1f3ed, #1f211f);
+  --doc-input: light-dark(#e5e9e0, #2a2d2a);
+  --doc-heading: light-dark(#28736a, #9fdcd4);
+  --doc-link: light-dark(#35658c, #9ec5e8);
+
+  /* type */
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --small: 13px;
+  --body: 14px;
+  --read: 16px;
+
+  /* shape and motion */
+  --r6: 6px;
+  --r8: 8px;
+  --r10: 10px;
+  --r14: 14px;
+  --r22: 22px;
+  --gap: 16px;
+  --bar: 56px;
+  --column: 820px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fast: 200ms;
+  --fade: 300ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font: var(--body) / 1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+::selection {
+  background: var(--primary);
+  color: var(--card);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+kbd {
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+
+.mt-app {
+  min-height: 100vh;
+  padding: 0 var(--gap) calc(var(--gap) * 4);
+}
+
+/* Drop feedback fades in over everything; it never moves layout. */
+.mt-app::after {
+  content: "";
+  position: fixed;
+  inset: 8px;
+  border-radius: var(--r22);
+  background: var(--soft);
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--primary) 40%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--fast) var(--ease);
+}
+
+.mt-over::after {
+  opacity: 1;
+}
+
+.mt-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: var(--column);
+  height: var(--bar);
+  margin: 0 auto;
+  font-size: var(--small);
+}
+
+.mt-pebble {
+  width: 15px;
+  height: 18px;
+  border-radius: 60% 45% 50% 35%;
+  background: var(--pebble);
+  transform: rotate(-20deg);
+}
+
+.mt-mark {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.mt-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.mt-chip {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r14);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: var(--small);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
+}
+
+.mt-chip:hover {
+  background: var(--softer);
+  color: var(--foreground);
+}
+
+.mt-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--r14);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+  font-size: var(--small);
+}
+
+.mt-menu:popover-open {
+  display: grid;
+  top: calc(var(--bar) - 8px);
+  right: max(var(--gap), calc((100vw - var(--column)) / 2));
+}
+
+.mt-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-width: 200px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r8);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mt-menu button:hover,
+.mt-menu button:focus-visible {
+  background: var(--soft);
+}
+
+.mt-empty {
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 40px 32px;
+  border-radius: var(--r22);
+  background: var(--soft);
+  text-align: center;
+}
+
+.mt-empty h1 {
+  margin: 0 0 24px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.mt-note {
+  position: fixed;
+  right: var(--gap);
+  bottom: var(--gap);
+  left: var(--gap);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 10px 10px 16px;
+  border-radius: var(--r14);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: var(--small);
+  animation: mt-rise var(--fade) var(--ease) both;
+}
+
+.mt-note span {
+  flex: 1;
+}
+
+@keyframes mt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.mt-help {
+  min-width: 280px;
+  padding: 20px;
+  border: 0;
+  border-radius: var(--r22);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+}
+
+.mt-help::backdrop {
+  background: rgba(20, 22, 28, 0.25);
+}
+
+.mt-help dl {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: var(--small);
+}
+
+.mt-help dl div {
+  display: flex;
+  gap: 12px;
+}
+
+.mt-help dt {
+  min-width: 56px;
+}
+
+.mt-help dd {
+  margin: 0;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.mt-doc {
+  max-width: var(--column);
+  margin: 8px auto 0;
+  padding: 48px clamp(20px, 6vw, 64px);
+  border-radius: var(--r22);
+  background: var(--doc-page);
+  color: var(--doc-text);
+  font-size: var(--read);
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+
+.mt-doc > :first-child {
+  margin-top: 0;
+}
+
+.mt-doc h1,
+.mt-doc h2,
+.mt-doc h3,
+.mt-doc h4,
+.mt-doc h5,
+.mt-doc h6 {
+  margin: 1.8em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.mt-doc h1 {
+  font-size: 1.9em;
+  letter-spacing: -0.025em;
+}
+
+.mt-doc h2 {
+  font-size: 1.4em;
+  color: var(--doc-heading);
+}
+
+.mt-doc h3 {
+  font-size: 1.15em;
+}
+
+.mt-doc h4,
+.mt-doc h5,
+.mt-doc h6 {
+  font-size: 1em;
+}
+
+.mt-doc p,
+.mt-doc ul,
+.mt-doc ol,
+.mt-doc blockquote,
+.mt-doc pre,
+.mt-doc table {
+  margin: 0 0 1em;
+}
+
+.mt-doc ul,
+.mt-doc ol {
+  padding-left: 1.5em;
+}
+
+.mt-doc li > ul,
+.mt-doc li > ol {
+  margin: 0;
+}
+
+.mt-doc li:has(> input[type="checkbox"]) {
+  list-style: none;
+  margin-left: -1.5em;
+}
+
+.mt-doc input[type="checkbox"] {
+  margin: 0 0.45em 0 0;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
+}
+
+.mt-doc a {
+  color: var(--doc-link);
+  text-decoration: none;
+}
+
+.mt-doc a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.mt-doc blockquote {
+  padding: 0.75em 1.1em;
+  border-radius: var(--r10);
+  background: var(--doc-panel);
+  color: var(--doc-hint);
+}
+
+.mt-doc blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.mt-doc hr {
+  height: 1px;
+  margin: 2em 0;
+  border: 0;
+  background: var(--doc-input);
+}
+
+.mt-doc code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--r6);
+  background: var(--doc-input);
+  font: 0.85em var(--mono);
+}
+
+.mt-doc pre {
+  padding: 1em 1.2em;
+  border-radius: var(--r10);
+  background: var(--doc-panel);
+  overflow-x: auto;
+  line-height: 1.5;
+}
+
+.mt-doc pre code {
+  padding: 0;
+  background: none;
+}
+
+.mt-doc table {
+  display: block;
+  max-width: 100%;
+  border-collapse: collapse;
+  overflow-x: auto;
+  font-size: 0.9375em;
+}
+
+.mt-doc th,
+.mt-doc td {
+  padding: 0.4em 0.8em;
+  border: 1px solid var(--doc-input);
+}
+
+.mt-doc th {
+  background: var(--doc-panel);
+  font-weight: 600;
+}
+
+.mt-doc .mt-image {
+  padding: 0.1em 0.5em;
+  border-radius: var(--r6);
+  background: var(--doc-input);
+  color: var(--doc-muted);
+  font-size: 0.875em;
+}
+
+.mt-doc img {
+  max-width: 100%;
+  border-radius: var(--r10);
+}

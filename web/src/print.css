@@ -1,0 +1,84 @@
+@page {
+  margin: 18mm 16mm;
+}
+
+@media print {
+  /* Ink on white whatever the screen theme: light-dark() tokens follow this. */
+  :root {
+    color-scheme: light;
+    --background: #fff;
+    --doc-page: #fff;
+  }
+
+  html,
+  body {
+    font-size: 11pt;
+  }
+
+  .mt-bar,
+  .mt-menu,
+  .mt-note,
+  .mt-help,
+  .mt-empty,
+  .mt-app::after {
+    display: none !important;
+  }
+
+  .mt-app {
+    min-height: 0;
+    padding: 0;
+  }
+
+  .mt-doc {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    font-size: 11pt;
+  }
+
+  .mt-doc h1,
+  .mt-doc h2,
+  .mt-doc h3,
+  .mt-doc h4,
+  .mt-doc h5,
+  .mt-doc h6 {
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+  }
+
+  .mt-doc pre,
+  .mt-doc blockquote,
+  .mt-doc table,
+  .mt-doc tr,
+  .mt-doc img,
+  .mt-doc li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .mt-doc table {
+    display: table;
+  }
+
+  .mt-doc thead {
+    display: table-header-group;
+  }
+
+  .mt-doc pre {
+    overflow: visible;
+    white-space: pre-wrap;
+  }
+
+  .mt-doc p {
+    orphans: 3;
+    widows: 3;
+  }
+
+  .mt-doc,
+  .mt-doc * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
