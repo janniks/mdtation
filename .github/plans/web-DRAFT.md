@@ -2,205 +2,215 @@
 
 Spec: `.github/specs/web-DRAFT.md`.
 Status: draft, waits on the spec's open questions.
-Questions 2 and 3 block phase 1, question 1 blocks phase 4, question 7 places phase 6.
-Until phase 7, `serve` reads the built app from `web/dist` in a repo checkout.
+Question 3 shapes phase 1, question 4 phase 2, questions 1, 2 and 5 phases 4 and 5.
 
 ## Rules for every phase
 
-- One phase, one agent, one commit, patch changeset only when the npm package changes.
-- Reuse `src/core`, never copy it into `web/`.
-- `web/` is a private package with its own `package.json` and lockfile, like `site/`.
-  No root script, CI step or `files` entry touches it before phase 7.
+- One phase, one agent, one commit.
+- A patch changeset only when the CLI changes (phases 5, 6, 7).
+- Reuse `src/core`, never copy it.
+- `web/` and `relay/` are private packages with their own lockfiles, like `site/`.
+  No root script, workflow or `files` entry touches them.
+- Layout as `changeview-site/src`: PascalCase components, lowercase single-word modules, tests beside the source.
 - Single-word names, one sentence per line in docs, no migration code.
 - Root checks stay green: `npm run lint`, `fmt:check`, `typecheck`, `test`, `build`.
-- Web checks: `npm run typecheck`, `npm test`, `npm run build` inside `web/`.
+- In `web/` and `relay/`: `npm run typecheck`, `npm test`, `npm run build`.
 
 ## Order
 
 ```
-1 ─┬─ 2 ─┬─ 4 ── 7
-   ├─ 3 ─┘
-   └─ 5
-6 (any time, touches no web file)
-8 ── 9 ── 10 ── 11   (after v1, each needs a yes)
+1 ─┬─ 2 ─┬─ 6 ── 7
+   └─ 3 ─┤
+4 ───────┴─ 5
 ```
 
-- After phase 1, phases 2, 3 and 5 can run at once by separate agents.
-  They meet only in `web/src/app.tsx` and `web/src/styles.css`, keep those edits small.
-- Phase 6 can run beside anything.
-- v1 is phases 1 to 5.
+- Phase 1 alone is something to use and show: paste, read, PDF.
+- Phases 2 and 3 run at once after 1.
+  They meet in `web/src/App.tsx`, `atoms.ts` and `styles.css`, keep those edits small.
+- Phase 4 runs beside anything from the start, it touches no web file.
+- Phase 5 needs 3 and 4.
+- Phase 6 needs 2 and 5.
+- Phase 7 needs 6.
+- v1 is phases 1 to 7.
 
-## Phase 1: a live page
+## Phase 1: paste, read, PDF
 
-The file, rendered in a tab, following every change on disk.
-Usable alone as a live preview of what the agent writes.
+A static page that turns pasted markdown into a clean document and a good PDF, and keeps it offline.
 
 Files:
 
-- `src/serve.ts`: `serve(file, opts)` on `node:http`, `127.0.0.1`, random port and token.
-  Routes: `/` and assets from the built app, `GET /state`, `GET /stream`.
-  Uses `follow` from `src/core/watch.ts` on the document's directory and on the comments directory, as the TUI does.
-- `src/verbs.ts`, `src/bin.ts`: the `serve` verb, prints the link to stderr, opens the browser.
 - `web/package.json`, `web/vite.config.ts`, `web/tsconfig.json`, `web/index.html`.
-- `web/src/main.tsx`, `web/src/app.tsx`, `web/src/styles.css`.
-- `web/src/link.ts`: the connection reducer and the stream reader (`fetch`, token header).
-- `web/src/atoms.ts`: `link`, `snap`, `doc`, `store`.
-- `web/src/render.ts`: `markdown-it` with `data-line` from `token.map`.
-- `test/serve.test.ts`, `web/src/link.test.ts`, `web/src/render.test.ts`.
+- `web/src/main.tsx`, `web/src/App.tsx`, `web/src/ui.tsx`.
+- `web/src/Page.tsx`: the rendered document, or the paste and drop target when empty.
+- `web/src/render.ts`: `markdown-it`, `data-line` from `token.map`, no raw HTML.
+- `web/src/db.ts`: the IndexedDB wrapper (`docs`, `versions`, `events`).
+- `web/src/atoms.ts`: `doc`, `text`, `page`.
+- `web/src/page.ts`: the page reducer.
+- `web/src/styles.css`, `web/src/print.css`.
+- `web/src/save.ts`: download by object URL.
+- `web/public/sw.js`, `web/public/manifest.json`.
+- Tests: `render.test.ts`, `db.test.ts`, `page.test.ts`.
 
 Accept:
 
-- [ ] `bun src/bin.ts test/tour.md serve` opens a tab that shows the rendered tour.
-- [ ] Saving the file in an editor updates the tab inside half a second, no reload, scroll position kept.
-- [ ] Lines that changed glow once.
-- [ ] A request without the token, or with a foreign `Host`, gets 403.
-- [ ] The bridge serves only the file it was started with.
-- [ ] Killing and restarting the bridge moves the tab through `retry` to `denied` (new token), with a plain message.
-- [ ] `web/` builds, root checks stay green, the npm tarball is unchanged apart from `dist` code (`npm pack --dry-run`).
+- [ ] Paste or drop `test/tour.md`: it renders, headings, lists, tables, code, task boxes.
+- [ ] Reload: the document is still there.
+- [ ] With the network off after one load, the app opens and works.
+- [ ] PDF in Chrome, Firefox and Safari: selectable text, working links, no app chrome, light colors.
+- [ ] No heading is the last line of a page, and code blocks and tables that fit are not split.
+- [ ] The suggested filename is the document's name.
+- [ ] Download markdown gives back the pasted bytes.
+- [ ] A `<script>` or a `javascript:` link in the markdown does nothing.
+- [ ] Nothing is loaded from another origin.
 
-## Phase 2: threads
+## Phase 2: edit and versions
 
-Comment in the tab, the agent sees it and answers live.
+Change the text, and never lose an earlier one.
 
 Files:
 
-- `src/core/comment.ts`, `src/verbs.ts`: `Args.quote` passed through `add` to `create`.
-- `src/serve.ts`: `POST /op` runs `run(file, verb, rest, args, who)` for `add`, `edit`, `archive`, `restore`, `mark`.
-  Appends `open` on the first stream, `quit` when the last one closes.
+- `src/core/host.ts`: `apply(doc, op)` for `write`, `check`, `undo`, `redo`, `restore`, with the burst rule.
+- `src/core/wire.ts`: `Op`, `Version` and event types.
+- `test/host.test.ts`.
+- `web/src/Source.tsx`: CodeMirror 6, loaded on first use.
+- `web/src/patch.ts`: common prefix and suffix, so an outside change lands as one small edit.
+- `web/src/Versions.tsx`: the picker, top right.
+- `web/src/atoms.ts`: `versions`.
+- Tests: `patch.test.ts`.
+
+Accept:
+
+- [ ] Typing for a minute makes one version, not hundreds.
+- [ ] Undo and redo walk the versions and change none of them.
+- [ ] An edit after undo appends at the tip, the undone versions are still in the picker.
+- [ ] Checkpoint with a name: bold in the picker, and a named mark is in `file.marks`.
+- [ ] Restore appends a copy and leaves every later version in place.
+- [ ] Peek shows an old text with changed lines marked, and changes nothing.
+- [ ] Any row downloads as markdown and as PDF without restoring.
+- [ ] With 250 unnamed versions, 200 remain, and every named one remains.
+- [ ] The text in the store is byte equal to what was typed.
+
+## Phase 3: threads
+
+Comment on lines, alone, with no agent yet.
+
+Files:
+
+- `src/core/host.ts`: `apply` for `add`, `edit`, `archive`, `restore`, each appending an event with the next `seq`.
+- `test/host.test.ts`.
+- `web/src/Margin.tsx`: threads beside their lines, draft, reply, edit, archive.
 - `web/src/thread.ts`: the thread reducer.
-- `web/src/margin.tsx`: threads beside their lines, draft box, reply, edit, archive.
-- `web/src/atoms.ts`: `rows`, keyed `thread` atoms.
-- `test/serve.test.ts`, `web/src/thread.test.ts`.
+- `web/src/atoms.ts`: `store`, `rows`, keyed `thread`.
+- Tests: `thread.test.ts`.
 
 Accept:
 
-- [ ] Click a line, type, submit: `mdtation <file> list` prints it with the right `Line N`.
-- [ ] Select text first: the quote is in the reference.
-- [ ] `mdtation <file> watch` prints the comment as it lands, by the human's name.
-- [ ] `mdtation <file> add "x" --re <id>` shows as a reply in the tab at once, styled as an agent.
-- [ ] A comment made in the TUI shows in the tab, and the reverse.
-- [ ] After the agent rewrites the file, threads sit on the tracked lines, lost ones are marked.
-- [ ] `watch --until quit` returns when the tab closes.
-- [ ] A failed post keeps the draft and says why.
+- [ ] Click a line, type, submit: the thread sits beside that line after a reload.
+- [ ] Select text first: the quote is stored.
+- [ ] Reply, edit and archive work, archived threads leave the page.
+- [ ] After the text changes, threads sit on the tracked lines, and lost ones are marked.
+- [ ] The comment json equals what the CLI's `CommentStore.toJSON()` writes for the same actions.
+- [ ] The PDF has no threads in it.
 
-## Phase 3: source edit
+## Phase 4: relay and seal
 
-Toggle to the markdown source, type, the file follows.
+The pipe, with no product on it yet.
 
 Files:
 
-- `src/serve.ts`: op `write` (text), saved with `atomic` from `src/core/store.ts`.
-- `web/src/page.ts`: the page reducer (`view`, `edit`, `saving`).
-- `web/src/source.tsx`: CodeMirror 6 from `@codemirror/state`, `view`, `commands`, and markdown highlighting.
-  A gutter mark on lines with threads.
-- `web/src/patch.ts`: common prefix and suffix, so a remote text lands as one small change.
-- `web/src/page.test.ts`, `web/src/patch.test.ts`.
+- `relay/package.json`, `relay/wrangler.jsonc`, `relay/tsconfig.json`.
+- `relay/src/worker.ts`: route `/r/<room>` to a Durable Object, forward each message to the other sockets, limits.
+- `relay/src/worker.test.ts`.
+- `src/core/seal.ts`: `keys(secret)`, `seal`, `open`, with WebCrypto.
+- `test/seal.test.ts`.
+- `src/pipe.ts`: the CLI side, `send` and `on` over the built-in WebSocket, reconnect with backoff.
+- `web/src/pipe.ts`: the tab side, same interface.
 
 Accept:
 
-- [ ] Typing saves to disk after a short pause, and the TUI on the same file reloads.
-- [ ] The agent rewriting the file while the editor is open keeps the cursor on its line and undo intact.
-- [ ] Comments stay on their lines through the tab's own edits.
-- [ ] The file's bytes are exactly what was typed, no reformatting.
-- [ ] The editor chunk loads only when the toggle is first used.
+- [ ] Two sockets in one room get each other's bytes unchanged, a third room gets nothing.
+- [ ] A frame sealed in Node opens in the browser and the reverse.
+- [ ] A frame with a wrong key or a changed byte fails to open.
+- [ ] The Worker makes no storage call and logs no payload (read in code, and in a test with a spy).
+- [ ] A ninth socket, a frame over 1 MB, and a flood are refused.
+- [ ] A browser upgrade from another origin is refused.
+- [ ] `wrangler dev` runs it locally.
 
-## Phase 4: checkpoints
+## Phase 5: connect
 
-Name a moment, come back to it.
-Needs phase 3 for restore.
+Paste the prompt, the agent answers comments live.
 
 Files:
 
-- `src/core/store.ts`: `checks(file)`, `check(file, name, text)`, text at `checks/<key>/<at>.md`.
-- `src/serve.ts`: ops `check` and `revert`, `GET /check/<at>`.
-  `check` also writes a named mark, so `list --since <name>` works.
-- `web/src/check.ts`: the reducer.
-- `web/src/checks.tsx`: the list, peek (old text rendered, changed lines marked through `track`), restore.
-- `test/store.test.ts`, `web/src/check.test.ts`.
+- `web/src/host.ts`: opens frames, runs `apply`, saves, seals the reply, holds `wait` calls, moves the cursor on ack.
+- `web/src/link.ts`: the link reducer.
+- `web/src/Connect.tsx`: the panel with the prompt, copy, "new link", and who is connected.
+- `src/core/host.ts`: `apply` for `read`, `list`, `wait`.
+- `src/remote.ts`: `read`, `add`, `wait`, `status`, with retry until ack.
+- `src/bin.ts`: a first argument starting with `https://` goes to `remote.ts`.
+- `src/core/skill.ts`: a short remote section.
+- Tests: `test/remote.test.ts` against an in-memory pipe, `link.test.ts`.
 
 Accept:
 
-- [ ] Checkpoint, edit, restore: the file is byte equal to the checkpoint.
-- [ ] Restore makes a checkpoint of the current text first.
-- [ ] `mdtation <file> list --since <name>` prints only comments after it.
-- [ ] `mdtation <file> status` shows the mark by name.
-- [ ] Peek changes nothing on disk.
+- [ ] Copy the prompt into Claude Code: a comment in the tab gets a reply in its thread with no further typing in the terminal.
+- [ ] `wait` prints one JSON line per event with id, line, quote, text and thread.
+- [ ] A comment made while the agent is replying is returned by the very next `wait`.
+- [ ] A `wait` killed before its ack returns the same events again.
+- [ ] Silence gives `{"event":"idle"}` and exit 0 inside 100 seconds.
+- [ ] `wait --for 0` in the background exits on the first comment.
+- [ ] An agent left alone for an hour of silence is still looping (a recorded run).
+- [ ] Tab closed: `wait` keeps waiting, `add` retries, then exits 3 with a plain message, and works on the next try once the tab is back.
+- [ ] Tab reloaded mid-reply: the reply arrives once.
+- [ ] The relay's traffic shows no plain text (captured in the test).
+- [ ] The app with Connect never pressed makes no network request.
 
-## Phase 5: PDF
+## Phase 6: rewrite and the rest
+
+The agent changes the document, and has the full verb set.
 
 Files:
 
-- `web/src/styles.css`: one `@media print` block with `@page` margins.
-  The margin, toolbar and glow are hidden, code blocks and tables avoid page breaks.
-- `web/src/app.tsx`: a PDF button calling `window.print()`, and a "with comments" option that prints threads as footnotes.
+- `src/remote.ts`: `put`, `list`, `edit`, `archive`, `restore`, `check`, `versions`, `watch`, `read --plain`.
+- `web/src/host.ts`: the same ops routed to `apply`.
+- `web/src/Page.tsx`: glow on lines changed by someone else.
+- `web/src/Versions.tsx`: the author on each row.
+- Tests: `test/remote.test.ts`.
 
 Accept:
 
-- [ ] Chrome, Firefox and Safari save `test/tour.md` as a PDF with selectable text and working links.
-- [ ] No app chrome on the page.
-- [ ] Light colors in print whatever the theme.
+- [ ] `put doc.md` makes a version by the agent, the page updates, changed lines glow.
+- [ ] Threads stay on their lines through the rewrite.
+- [ ] A `put` while the human is typing in the source keeps the cursor on its line, and the human's text is a version in the picker.
+- [ ] `list --since <checkpoint name>` prints only later comments.
+- [ ] Each verb's output matches the local CLI's for the same state.
+- [ ] A human edit shows up in `wait` as a `write` event.
 
-## Phase 6: MCP
+## Phase 7: take it with you
 
 Files:
 
-- `src/mcp.ts`: stdio server, one tool per verb, each a call to `run` or `watching` (table in the spec).
-- `src/bin.ts`: `mdtation mcp`.
-- `src/core/skill.ts`: one line on `serve`, one on `mcp`.
-- `test/mcp.test.ts`.
+- `web/src/bundle.ts`: export and import of `<name>.mdtation.json`.
+- `src/remote.ts`: `get [dir]`.
+- `src/verbs.ts`, `src/bin.ts`: `unpack <bundle> [dir]`.
+- Tests: `bundle.test.ts`, `test/verbs.test.ts`.
 
 Accept:
 
-- [ ] `claude mcp add mdtation -- mdtation mcp` lists the tools.
-- [ ] Each tool's output equals the CLI's `--json` output for the same arguments.
-- [ ] `watch` returns the first batch, or empty after its timeout, with `next`.
-  Calling again with `since: next` misses nothing and repeats nothing.
-- [ ] The SDK is bundled by `tsdown`, `dependencies` in `package.json` are unchanged.
-
-## Phase 7: ship in the package
-
-Touches publishing, so it stands alone.
-
-Files:
-
-- `package.json`: `build` also builds `web/` into `dist/web`.
-- `.github/workflows/ci.yml`, `publish.yml`: install and check `web/`.
-- `README.md`: a short Web section.
-- `.changeset/*.md`: patch.
-
-Accept:
-
-- [ ] A PR canary (`npx mdtation@<canary> test/tour.md serve`) works on a clean machine.
-- [ ] The tarball grows by the app only, size noted in the PR.
-- [ ] `publish.yml` still keys on `chore: version packages` and nothing else.
+- [ ] Export, clear the site data, import: text, threads and every version are back.
+- [ ] `mdtation '<link>' get ~/Downloads` writes the markdown and the bundle.
+- [ ] After `unpack`, `mdtation <name>.md list` prints the same comments, and the TUI shows them.
+- [ ] A bundle from a newer `v` is refused with a plain message.
 
 ## After v1
 
-Each is a spec pass of its own before any code.
+Each gets its own spec pass first.
 
-### Phase 8: documents in the browser
-
-- A `host` module in the tab: the same ops applied with `src/core` to IndexedDB, the same `Snap` out.
-- Open, paste, drop a file, download the markdown.
-- Hosted build of `web/`.
-- Accept: the app works with no bridge, and every v1 acceptance line for threads and checkpoints holds against IndexedDB.
-
-### Phase 9: relay and `join`
-
-- A relay that fans out opaque frames per room.
-- AES-GCM with the key from the link fragment, in the tab and in the CLI.
-- `mdtation join <link> [file]`: mirrors text and store to disk, turns local changes into ops (`changes` from `src/core/comment.ts`, and file writes).
-- Accept: an agent on another machine runs the normal verbs on the mirror, `watch` and `--since` included, and the relay log shows no plain text.
-
-### Phase 10: share with a person
-
-- A guest tab over the same relay, a name per person, who is here.
-- Accept: two browsers comment on one document, a rewrite by one lands in the other with an automatic checkpoint first.
-
-### Phase 11: co-typing
-
-- Only on a real complaint.
-- Yjs with `y-codemirror.next` over the relay, the file still written from the host.
+- Share with a person: a guest tab on the same room, a name per person, who is here.
+- MCP: `mdtation mcp '<link>'`, one tool per verb.
+- Operator runs nothing: the same sealed frames over public relays, behind `pipe`, plus a relay address setting.
+- Site and relay deploys in CI.
+- Only on a real complaint: a PDF library, read-only links, co-typing, a local bridge, direct connections.
 
 ## Log
 
