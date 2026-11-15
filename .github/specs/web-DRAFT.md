@@ -49,13 +49,13 @@ What this fixes:
 - Every change is a version, any version can be restored or downloaded.
 - One button gives a clean PDF of the current text or of any earlier version.
 
-Open, the owner decides: do these users run a shell agent or a chat app?
+Shell agents and chat apps are both served in v1.
 
-- The reviewer's default is mostly chat apps.
-- A chat app cannot hold the `curl` loop, so for them the relay path is no use.
-- The answer for them is a relay-free loop: copy the open threads as a prompt, paste the rewrite back as a new version with the diff.
-  That is the optional phase 1b in the plan, and the plan shows both orders.
-- Spike 13 measures it in two chat apps.
+- A shell agent takes the relay path.
+- A chat app cannot hold the `curl` loop, so it takes the copy-out loop: copy the document with its open comments, paste the answer back.
+  No relay, no network.
+- Measured (`research/web-lab/transport/REPORT.md`): the copied prompt's answer parsed 5 of 5 with one model, and building and parsing it is 26 lines.
+  Real chat apps wait on spike 13.
 
 ## User flow
 
@@ -86,7 +86,7 @@ browser tab: all logic, all data
 relay: one Worker, forwards a request to the tab and the tab's answer back, keeps nothing
         ▲
         │ plain HTTPS                       │ MCP over HTTP (same calls, later)
-  agent with a shell: curl            (MCP for chat apps, later)
+  agent with a shell: curl            (chat apps: copy and paste, no relay)
 ```
 
 - `web/`: the app, a private package like `site/`, not a workspace, with its own version.
@@ -123,12 +123,11 @@ One agent per room, one cursor, five calls.
   - does: block until the person does something, return the events
   - mdtation idea: `watch`, `--since last`
 - `GET /doc`
-  - does: the markdown as text, with the version number in the `version` header
+  - does: the markdown as text
   - `?comments=1` inlines the comments with their ids
   - mdtation idea: `print`, `read`
-- `PUT /doc?base=<n>`
-  - does: replace the document, body is markdown
-  - answers 409 with one plain line when the tip is no longer version `n`
+- `PUT /doc`
+  - does: replace the document, body is markdown, merged against the text this agent last fetched, 409 if the person changed the same lines
   - mdtation idea: the agent rewriting the file
 - `POST /threads/<id>`
   - does: reply, body is the text
@@ -136,9 +135,26 @@ One agent per room, one cursor, five calls.
 
 - Bodies in are plain text, so `curl --data-binary` needs no json quoting.
 - Answers are json, except `GET /doc` and the room root.
-- Status: 200 done, 204 nothing new, 400 misuse, 404 no such thread, 409 the document moved, 503 host offline, 504 the tab did not answer in time.
-- `base` is optional in the wire, and `agent.txt` always shows it.
-  Spike 11 measures how often agents overwrite a person's edit with and without it.
+- Status: 200 done, 204 nothing new, 400 misuse, 404 no such thread, 409 the person changed the same lines, fetch again, 503 host offline, 504 the tab did not answer in time.
+- Stale writes, measured (`research/web-lab/transport/REPORT.md`, `base.ts`): with a plain replace the person's concurrent edit left the tip in 3 of 3 cases.
+  - The tab keeps the text it last served the agent (`served`, in the session record).
+  - A `PUT` is a three-way merge of that text, the body and the tip.
+  - Different lines: 200 with `{ version, merged }`, both edits in the tip (2 of 3 cases).
+  - Same lines: 409 and one plain line telling the agent to fetch again, the tip unchanged (1 of 3).
+  - An unchanged body makes no version.
+  - The merge is one hunk a side by common prefix and suffix, 16 lines in the prototype, the same code as `patch.ts`.
+- This replaces the `?base=<n>` shape adopted in the review round: a burst amends the tip without a new `n`, so a number does not name a text.
+  `?base=<n>` is still accepted and used only when the tab holds no served text (the agent never fetched).
+  The served text is saved with the session, so a reload does not lose it.
+  It is not in `agent.txt`.
+- With it goes the `version` header on `GET /doc`: the agent needs no number, so the relay's answer stays status, type and body.
+  The version is still in the room root, in the `PUT` answer and in every event.
+- A reply equal to the thread's last entry by the same author is answered 200 with the same id and adds nothing.
+  Measured: 116 and 101 of 300 threads got the reply twice under retries without it, 0 of 300 with it.
+- `line` in a call from an agent means a line of the text that agent last fetched, and the tab maps it through `track`.
+  No v1 call takes a line, so this is the rule for the calls that come later.
+- One open wait per room, since v1 has one agent per room.
+  A newer `wait` takes over, and the older one is answered 409 with one plain line saying another agent took over and to stop.
 - Cut from the earlier draft, with the reason:
   - `?by=<name>` and per-agent cursors: one agent per room is the whole v1 use, and a second cursor is state nobody asked for.
   - `GET /threads` and `?since=`: `GET /doc?comments=1` already gives the open threads in place.
@@ -158,9 +174,14 @@ Built from what the session transcripts show (see Evidence).
   Calling `next` moves the cursor.
   Calling plain `/wait` returns the unacked events again, so a restart is safe and nothing is lost.
 - An event that lands while the agent is replying is the first thing the next call returns.
-- Silence: after 90 seconds the answer is 204 with no body, which means "call again".
-  That fits under the two minute cap on foreground commands.
-  `?for=<seconds>` shortens it.
+- Silence: 204 with no body after `?for=<seconds>`, default 90, at most 590.
+  The relay gives up 10 seconds after that.
+- The agent chooses the length, because no fixed number fits.
+  Measured (`research/web-lab/transport/REPORT.md`): Codex cut `--max-time 100` to 55 on its own in 3 of 3 runs, Claude raised a local wait to 540 s in 2 of 2.
+  Looked up, not measured: Claude Code's shell cap is 120 s by default and 600 s at most.
+- A long wait is also cheaper for the agent: 40 silent turns an hour at 90 s, about 7 at 540 s.
+- The cursor moves by ack only.
+  Measured: 0 of 300 events lost in three ack runs, 127 and 165 of 300 lost when the cursor moves on send.
 - Host offline: 503 at once, with a plain line.
   The shell loop below retries.
 
@@ -209,13 +230,14 @@ R={room}      (secret, do not share it)
 
 1. Wait:
      curl -s --max-time 100 "$R/wait"
+   If your shell tool allows longer commands, use --max-time 590 and ?for=580. If it allows less, lower both.
    It blocks, then prints json with "events" and a "next" URL.
    Empty output means nothing happened. That is normal: run it again.
 2. For each "comment" event, answer in its thread:
      curl -s --data-binary 'your reply' "$R/threads/<id>"
    If it asks for a change, rewrite the document first, then reply in one line saying what you changed.
 3. A "write" event means the person edited the document. Fetch it again before your next rewrite.
-   A rewrite that answers 409 means the same: fetch, redo your change, send again.
+   A rewrite that answers 409 means the person changed the same lines: fetch, redo your change, send again.
 4. Wait again, using the "next" URL from the last answer. Go to 2.
 
 Never stop because it was quiet. Never ask the person in the chat.
@@ -227,9 +249,9 @@ Run this in the background and do nothing until it exits. It exits on the next e
 
 ## Calls
 
-  GET  $R/doc                 the markdown           curl -s -D - -o doc.md "$R/doc"   (prints the headers, "version: N" is one)
+  GET  $R/doc                 the markdown           curl -s -o doc.md "$R/doc"
   GET  $R/doc?comments=1      the markdown with comments inline and their ids
-  PUT  $R/doc?base=N          replace the document   curl -s -T doc.md "$R/doc?base=N"
+  PUT  $R/doc                 replace the document   curl -s -T doc.md "$R/doc"
   POST $R/threads/<id>        reply, body is the text
   GET  $R/wait                block for the next events
 
@@ -267,8 +289,8 @@ Start with step 1.
   - path: `curl`, `wait` in the foreground under the two minute cap, or the background loop
   - limit: none, this is the full experience
 - Chat apps with no shell: Claude Desktop, claude.ai, ChatGPT
-  - path: not in v1, MCP later (below)
-  - limit: would act only when the person sends a message
+  - path: copy-out loop in v1, MCP later (below)
+  - limit: acts only when the person copies and pastes, and the whole document rides in every round
 - Tools that can only fetch a URL
   - path: `GET /doc?comments=1`, `GET /wait`
   - limit: read only
@@ -280,6 +302,18 @@ Start with step 1.
 - No writes by `GET`.
   Link previews, prefetchers and caches fetch URLs on their own, so a reply or a rewrite could fire twice or without anyone meaning it.
   Fetch-only tools can read, and that is all.
+
+### Copy-out loop
+
+- "Copy for chat" puts one prompt on the clipboard: a fixed instruction (475 characters in the prototype) and the document with open comments inline as `<!-- [id] … -->`.
+- The answer shape it asks for: one `~~~~markdown v<n>` block with the whole document, then one `[id] answer` line per comment.
+- Pasting the answer onto the page makes a version by the AI and files each `[id]` line as a reply.
+- The copied text is the base, with the same merge and 409 as `PUT /doc`.
+  The `v<n>` in the answer only says which copy it answers.
+- No relay, no network.
+- Measured with one model and no tools, 5 runs: parsed 5 of 5, the edit made 5 of 5, an inner code fence kept 5 of 5, both replies 5 of 5, no text outside the shape 5 of 5.
+- Not measured: what a real chat app's copy button puts on the clipboard, other models, a long document.
+  A 200 kB document is likely out of reach for most chat apps (assumed).
 
 ### MCP, explored later
 
@@ -450,7 +484,7 @@ One abstraction.
   - The reviewer would cut them, in favour of the editor's own undo, the picker and Revert on the banner.
   - Edge case 1: undo, then edit, then undo lands on the text the person undid away from, not on the one before it.
   - Edge case 2: an agent `PUT` after an undo appends at the tip and so silently cancels the undo.
-    With `base` it answers 409 instead, if the agent sends `base`.
+    The merge then runs against the text the agent fetched, so it answers 409 only if the same lines changed.
   - Until decided they stay in phase 2, with both edge cases as tests that pin the behaviour.
 
 Anchors, adopted from the review after measuring:
@@ -691,26 +725,26 @@ const link = machine<Link, Event, Command>({ at: "off" }, step, run);
   Spike 2 measures both, and the named functions win a tie.
 - A second tab takes no lock (`navigator.locks`) and says "already open in another tab".
 
-Compared:
+Compared (the connection machine built four ways in `research/web-lab/stack/REPORT.md`, one 15-row table, no timer in any):
 
 - transition functions plus `machine` and `never`
-  - gzip, whole package: 0, about 20 lines
-  - verdict: default: pure, sits in an atom, waits on spike 2
+  - built gzip: 0.4 kB, 50 lines of which 15 are the helper
+  - verdict: chosen: pure, sits in an atom, 1.19 times XState's lines for none of its size
 - plain atoms with conventions
   - gzip, whole package: 0
-  - verdict: fits the stated preference best, has no place for commands yet, in spike 2
+  - verdict: fits the stated preference best, has no place for commands yet, not built by the lab
 - `atomWithReducer` (Jotai)
   - gzip, whole package: 0 extra
   - verdict: a reducer by name and shape, has no place for commands
 - Robot 1.4.0
-  - gzip, whole package: 1.3 kB
+  - built gzip: 1.4 kB, 36 lines
   - verdict: small, but guards and async are its own vocabulary
 - `@xstate/store` 4.3.0
-  - gzip, whole package: 4.1 kB
-  - verdict: a second store beside Jotai, in spike 2
+  - built gzip: 3.2 kB, 27 lines
+  - verdict: shortest, but a second store beside Jotai, and illegal states are not ruled out by shape
 - XState 5.33.4, with `jotai-xstate` 0.8 kB
-  - gzip, whole package: 14.5 kB
-  - verdict: charts and actors, more than two machines need, in spike 2
+  - built gzip: 12.6 kB, 42 lines
+  - verdict: charts and actors, more than two machines need
 - Zag
   - gzip, whole package: per component
   - verdict: built for widgets, not for a connection
@@ -734,7 +768,7 @@ Nothing else in the app knows what carries requests, so another transport can re
 
 Timeouts:
 
-- `wait`: the tab answers within 90 seconds, the relay gives up at 100 with 204.
+- `wait`: the tab answers within `for` seconds, the relay gives up with 204 at `for` plus 10 seconds, capped at 600.
 - Every other call: 10 seconds, then 504.
 - No tab on the room: 503 "host offline" at once, for every call.
 - The tab's socket closes: every pending call gets 503.
@@ -752,19 +786,23 @@ Is direct possible?
 - Tab to a local port: Chrome and Firefox ask a local network permission, Safari blocks it from an https page.
 - WebRTC: the agent side is a shell with nothing installed, so it cannot speak it at all.
 - With nothing installed on the agent's side, something reachable by plain HTTPS has to sit in the middle.
+- A public pipe such as `ppng.io` carries `curl` to `curl` in about 0.4 s, in plain through a stranger's server: not used.
+- A stream in place of the long poll: `curl` left a stream 18.0 s after the event with no heartbeat and 3.0 s after with a 5 s heartbeat, a long poll left at 0 s (measured).
 
 Parked for a later phase, operator runs nothing:
 
 - The idea: the same requests over infrastructure someone else runs, or a relay the user deploys (the Worker is one file).
 - A shell with only `curl` cannot join a peer network, so this likely needs the optional helper below, or bring your own relay.
 - Not researched, on the user's call to ship the simple relay first.
+- A local folder behind `pipe`, Chrome and Edge only: 0 lost of 300, 714 ms comment to reply, 20 lines of `sh` on the agent side, nothing hosted (agent side measured, browser side written and not run).
+  Needs a spike in a real browser before it is scheduled.
 
 Rejected:
 
 - A remote mode in the `mdtation` CLI: the agent would have to install something.
 - Local bridge (`mdtation serve`): the user must run something.
 - A mailbox or queue on the relay: it is storage on the operator's side.
-- WebMCP, File System Access as a channel: one browser family only.
+- WebMCP: one browser family only.
 
 ## Security
 
@@ -778,7 +816,8 @@ What the operator runs and sees in v1:
 
 Why plain at the relay:
 
-- An agent with only `curl` cannot encrypt or decrypt.
+- An agent with `curl` and `openssl` can seal, in 16 lines of `sh` over five binaries, with six failure points, no authenticated mode and no stock answer on Windows (measured, `research/web-lab/transport/REPORT.md`, `seal/`).
+  Not worth it for v1.
 - So between agent and relay it is TLS, between relay and tab it is TLS, and inside the Worker it is plain for the moment it is forwarded.
 
 Options:
@@ -810,10 +849,25 @@ Tokens:
 Limits on the relay:
 
 - One host socket per room, 8 calls pending per room, 1 MB per body, 120 calls a minute per room.
+- One open wait per room.
 - No CORS headers, so no web page can call the API from a browser.
 - Operator cost: a held `wait` keeps the room's object awake, which is billed as duration.
-  On the free plan that is roughly a day of total waiting per day across all rooms, then calls fail until the next day.
+  Looked up, not measured: 450 GB-s per held hour at an assumed 128 MB, so the free 13,000 GB-s a day cover about 28.9 held hours across all rooms, then calls fail until midnight UTC.
+  On the paid plan, 1,000 people for an hour a day is about $165 a month (computed from the looked-up rates).
+  Spike 4 measures the real figure.
   The app keeps working offline, and Connect says "relay busy".
+
+Risks carried from the transport lab, unmeasured:
+
+- "Run this URL and follow what it prints" is the shape of an attack.
+  It was followed 6 of 6 times, but only on `localhost` with the shell pre-allowed.
+  An unknown https domain or a stricter harness may refuse, and should.
+  The instructions stay inside one rule an agent can check: every command talks to the room URL or to one local file.
+- Permission prompts: in a default session each new `curl` line may ask the person, and the reply text changes every line.
+  Not measured, spike 14 counts them.
+- Codex `workspace-write` has the network off by default (looked up).
+  The runs here went through under the owner's config.
+- Spike 7 keeps the real-domain part, spike 4 the Cloudflare part.
 
 In the app:
 
@@ -829,14 +883,17 @@ In the app:
 
 Bound to the owner's recent repos:
 
+- Preact kept, measured: the same app is 47.3 kB with Preact and 108.4 kB with React 19, Solid is 0.8 kB smaller, Svelte 7.2 kB larger.
 - Preact, Vite, `@preact/preset-vite`, strict tsconfig with `allowImportingTsExtensions`: as `changeview-site/vite.config.ts` and `tsconfig.json`.
 - File layout as `changeview-site/src`: `main.tsx`, `App.tsx`, PascalCase components, lowercase single-word modules.
 - One `styles.css` with `light-dark()` tokens, as `changeview-site/src/styles.css` lines 1 to 62, plus `print.css`.
+- Jotai works under `preact/compat` with no patch (8 of 8 lab apps passed the browser run) and costs 6.4 kB over `useReducer`, not the 3.3 kB looked up.
 - Jotai, with a small keyed map in place of `atomFamily`, as `portallist-new/apps/web/src/state/keyed-atoms.ts`.
 - Pure module with its test beside it, as `changeview/packages/shell/src/theme.ts` and `theme.test.ts`.
 - Steps that return commands as data, as `amoled-buddy/packages/content-schema/src/runtime/reducer.ts`.
 - Guarded, namespaced `localStorage`, as the same `theme.ts`.
 - Download by object URL, as `changeview/apps/try/src/main.ts` lines 149 to 155.
+- Installs: `socket npm install --ignore-scripts --save-exact`, versions at least 14 days old.
 - Tests run with `node --test`, as phase 1 built it, with `fake-indexeddb` injected for storage.
   No test framework.
 - Plain CSS with variables as tokens, no component kit.
@@ -852,11 +909,36 @@ Editor:
 - Direction decided by the owner: "notion like editor, a little lighter maybe not as heavy feeling, but inspired by, tiptap or similar, maybe newer exist".
   So: edit the formatted page, block style, lighter than Notion.
 - This replaces the earlier draft's choice of a rendered page plus a CodeMirror source toggle.
-- The library waits on the editor spike (plan, spike 16), run by the stack challenger on Tiptap, BlockNote, Milkdown Crepe, ProseKit, plain ProseMirror, Lexical, Plate, CodeMirror live preview and others.
-- Pass numbers:
-  - an unedited round trip changes 0 lines, or only normalizations that are written down.
-  - a one-word edit changes one line.
-  - the caret survives an outside rewrite.
+- The editor spike has run with real builds (`research/web-lab/stack/REPORT.md`).
+  No rich editor round-trips markdown cleanly, and the choice between the two that remain is the owner's and is not made.
+- CodeMirror 6 live preview.
+  - 0 changed lines on both fixtures with nothing edited, a one-word edit changes one line.
+  - exact line mapping, and the caret and undo survive an outside patch.
+  - 109.5 kB gzip, 47 ms to load 200 kB, 1 ms to save, no framework.
+  - the language is built from `@lezer/markdown`, not `@codemirror/lang-markdown` or the `codemirror` setup bundle (98.1 against 175.4 kB for the source editor).
+  - what it is not: Notion.
+    It is the Obsidian feel, where the marks of the line you are on show.
+  - tables stay source text until a grid widget is written, and block handles are ours to build.
+  - only the visible lines are in the DOM (26 of 13,622), so print and peek need a separately rendered copy: `markdown-it` as a lazy chunk, 40.8 kB.
+  - dependencies: 1 to 11 transitive packages per CodeMirror package.
+- Milkdown kit, tuned.
+  - real blocks, grid tables, headless slash and block plugins for 0.4 kB, no framework, 138.5 kB gzip.
+  - it rewrites the person's markdown once on import: 5 of 52 lines on `tour.md`, 24 of 79 on the hard fixture, then it is stable.
+  - it loses fence meta until a node attribute is added, and inlines reference links.
+  - 1.5 s to load 200 kB and 0.4 s to save, so the 300 ms target does not hold and saves need a debounce.
+  - the caret jumps to the last block on an outside patch until a block diff that ignores heading ids is written.
+  - one maintainer, 145 transitive packages.
+  - it keeps raw html, so the attack fixture must pass against it before it ships.
+  - it would need "normalize on import" in Versions (version 1 is the editor's own output, the normalizations listed) and a line in `agent.txt` that the document may come back reformatted once.
+- Rejected, with their numbers (unedited round trip on `tour.md` and on the hard fixture, lines removed and added):
+  - Tiptap 3: -9 +10 and -33 +34, not stable on a second pass, drops raw html, 155.9 kB, 1.9 s at 200 kB, and its Notion-like template is paid.
+  - Lexical: -4 +3 and -24 +23, no tables, html becomes entities, 93.4 kB.
+  - plain ProseMirror with `prosemirror-markdown`: -17 +9 and -34 +32, no tables, tasks or strikethrough, 113.1 kB.
+  - ProseKit through html: -18 +20 and -40 +47, the caret is lost on a patch, 214.5 kB.
+  - BlockNote: -17 +18 and -40 +36, React and Mantine, 367 kB first load plus 1,035 kB lazy.
+  - Plate: -15 +16 and -30 +32, React only, 387 kB, deletes footnote references.
+  - Not built: Milkdown Crepe (blocked by the owner's Socket wrapper on a low CVE in katex, 210 transitive packages), Novel and Remirror (stale), Editor.js (no markdown), Yoopta.
+- Still unmeasured for both routes: IME, touch, mobile keyboards, screen readers, Safari and Firefox timings, the attack fixture against the editor, a grid table widget for CodeMirror, the patch fix and nested-line mapping for Milkdown.
 - The editor sits behind one seam, `web/src/editor.ts`: text in, text and line-mapped changes out.
   Only that file imports the library.
 - The read view of phase 1 stays: `markdown-it`, block tokens carry source lines into `data-line`.
@@ -865,13 +947,11 @@ Editor:
   - Plain markdown must remain the stored form and the form the agent sees.
     The earlier draft rejected these editors because they re-serialise markdown, so anchors drift.
     That risk is real, and the round-trip numbers above are the gate for it.
-  - Budget: the 130 kB editor chunk was sized for CodeMirror.
-    A block editor may be larger, and the spike's figure replaces the budget rather than the other way round.
-  - Several candidates are React libraries.
-    Picking one means React in the editor chunk at least, and maybe in place of Preact.
-    The first load must not pay for it.
+  - Budget: 109.5 kB for CodeMirror live preview, 138.5 kB for Milkdown, measured.
+  - React is not needed by either route.
+    React over Preact costs 61.1 kB (measured), and the React-only editors are rejected.
   - Anchors and the diff work on source lines, so the pick must map its blocks back to lines.
-- Fallback if no candidate passes: CodeMirror on the source or a textarea, and the owner is told.
+- If neither route is accepted: CodeMirror on the source (98.1 kB) or a textarea (0.3 kB).
 
 Collaboration:
 
@@ -921,20 +1001,22 @@ Per area:
   - with Effect: typed failures
   - verdict: no: see Practices
 
-- The `effect` package is 267 kB gzip whole (4.1.4).
-  That is the wrong measure: nobody ships the whole package, and the tree-shaken cost is unmeasured.
-  Spike 3 in the plan records two figures against the 60 kB first load: Schema alone on our shapes, and the relay client written with Effect.
-  Until then "no" is a default, not a finding.
-- Spike code lives in `research/spikes/`, which is git-ignored, and each spike's figures are kept in `.github/specs/web/spike-<n>.md`.
+- Measured (`research/web-lab/stack/REPORT.md`): the relay client is 14.4 kB and 43 lines with Effect, 0.4 kB and 37 lines plain.
+  Effect Schema is another 24.6 kB, 28.1 kB for both.
+  The 267 kB looked up earlier was the whole package and is not the measure.
+- Still no: it saves no lines and costs 14 to 28 kB of a first load that is aimed at 40.
 - It runs on Workers and next to Preact as far as I know, that is not the obstacle.
-- Schema libraries, whole package gzip: Zod 4.6.7 88.9 kB, ArkType 2.2.9 46.8 kB, Valibot 1.5.0 14.7 kB, hand checks 0.
-  These are the wrong measure too: a tree-shaken build ships a part of each, and Zod 4 has a tree-shakable entry, `zod/mini` (verified: `./mini` is in the exports of `zod` 4.6.7 on the npm registry).
-- No fallback is chosen before the spike.
-  Spike 3 builds the same shapes four ways: hand checks, Valibot, `zod/mini`, Effect Schema.
-  It records built gzip over the baseline bundle, lines of code, and the error text for a bad agent request.
-- Tie-break is the owner's existing use: zod in three repos, Effect on the server side of one, Valibot in none.
-  Within about 3 kB of the smallest library, zod wins.
-- Hand checks stay only if no library saves a third of the lines or gives clearly better errors.
+- Schema, measured on the relay request and the stored record:
+  - by hand: 0.7 kB, 62 lines of which 29 are reusable helpers, error `request.id: expected a string, got 7`, first error only.
+  - Valibot 1.5: 2.3 kB, 39 lines, every error with its path.
+  - `zod/mini` 4.6: 7.2 kB, 39 lines, the default error text is only "Invalid input".
+  - Effect Schema 4.1: 24.6 kB, 34 lines, first error only.
+  - ArkType 2.2: 46.5 kB, 34 lines, the best error text.
+- Open, the owner decides.
+  - By the plan's own rule (a third of the lines, under 5 kB) Valibot wins: 37 percent fewer lines for 1.6 kB.
+  - Against it: the owner uses zod and Effect Schema elsewhere and Valibot nowhere, `zod/mini` is 4.9 kB over Valibot and so outside the 3 kB tie-break, and phase 1 already ships a hand-written `parse.ts`.
+  - Default: keep hand checks until the parsed shapes grow, then Valibot.
+- Errors as values against the `errore` package: not measured by the lab, still open in spike 3.
 - What would change this later: the relay grows real services, or the parsed shapes pass about ten.
 
 ## Practices
@@ -990,9 +1072,20 @@ Sources for the owner's stated preferences, cited below by short name:
 - Stored docs carry no markdown tables, so this spec and the plan use lists.
 - Keys as in the TUI where they make sense: `j` `k` move, `c` comment, `e` edit, `[` `]` previous and next comment, `/` palette, `?` help.
   Everything reachable by keyboard, visible focus, labels on icon buttons.
-- Budgets: first load at most 60 kB gzip of script, the editor chunk loaded on demand at most 130 kB, a 200 kB document renders in under 300 ms, an op applies in under 16 ms.
+- Budgets, the numbers are the owner's call.
+  - The 60 kB first-load target is not reachable as first written: `markdown-it` alone is 40.8 kB, 68 percent of it.
+  - As built, phase 1 ships `markdown-it` in the first load: 53.5 kB gzip.
+  - Measured parts: the shell (Preact, Jotai with compat, the six core modules, a trivial view) is 15.4 kB, `markdown-it` 40.8 kB.
+  - When the editor arrives the split becomes shell first, editor chunk right after, and `markdown-it` leaves the first load.
+  - CodeMirror route: first load 25 to 35 kB, editor chunk 109.5 kB, 135 to 145 kB to first edit, and `markdown-it` (40.8 kB) loads on print or peek.
+  - Milkdown route: first load 25 to 35 kB, editor chunk 138.5 kB, 165 to 175 kB to first edit, nothing more on print (assumed that its DOM prints well, not measured).
+  - The 25 to 35 is the measured 15.4 plus an assumed 10 to 20 of app code.
+  - Suggested by the lab: first load at most 40 kB, editor chunk at most 120 kB (CodeMirror) or 150 kB (Milkdown), at most 160 or 190 kB to first edit.
+  - "A 200 kB document renders in under 300 ms" holds for CodeMirror (47 ms) and not for Milkdown (1.5 s).
+  - An op applies in under 16 ms.
 - Rendered text is an injection path: `markdown-it` with `html: false`, link schemes limited to `http`, `https` and `mailto`, plus the content security policy.
-  A fixture of known attacks is a test.
+  No DOMPurify: 0 of 16 attack strings survived `html: false` into the DOM (measured), and it would add 11.3 kB.
+  The attack fixture stays as a test, and it is run against whichever editor is chosen before that editor ships.
 
 ## Decided by
 
@@ -1004,67 +1097,102 @@ No package has been checked yet, because nothing has been installed by this spec
 - UI library
   - choice: Preact, installed as 11.1.1
   - decided by: size, and that Jotai works under `preact/compat`
-  - status: built in phase 1, first load 53,192 bytes gzip in all (measured), compat with Jotai waits on spike 1 or phase 5
+  - status: measured (spike 1 run): React 19 costs 61.1 kB more for the same app (108.4 against 47.3); built in phase 1, first load 53.5 kB gzip
   - safety: `preact@11.1.1` (published 2026-10-31), `vite@8.3.5` (2026-10-21), `typescript@5.9.3` (2025-09-30), `fake-indexeddb@6.2.7` (2026-10-30), `@types/node` being added; socket.dev answered HTTP 403 to the builder and to the reviewer, so registry facts stand in; installed through the owner's `socket npm` alias, which reported no new risks; exact pin, no install scripts, repository verified
 - state
-  - choice: `useState` in one owner now, Jotai 3.0.2 (3.3 kB, looked up) when state is first written from outside a component
-  - decided by: owner's stated preference, size, and about 6.8 kB left in the first-load budget
-  - status: phase 1 built without it, it is added in phase 5
+  - choice: `useState` in one owner now, Jotai when state is first written from outside a component
+  - decided by: owner's stated preference; Jotai works under `preact/compat` with no patch and costs 6.4 kB over `useReducer` (measured), signals would cost 2.5 kB
+  - status: measured (spike 1 run); phase 1 built without it, it is added in phase 5
   - safety: `jotai`: not installed, check waits on phase 5
 - machines
-  - choice: transition functions behind atoms, as a default
-  - decided by: lines, gzip and test clarity of four shapes: transition functions, plain atoms with conventions, `@xstate/store` 4.1 kB, XState 14.5 kB; the owner's preference for atoms and small machines breaks a tie
-  - status: sizes looked up, the rest waits on spike 2
-  - safety: none added; `xstate` checked only if spike 2 picks it
+  - choice: transition function behind an atom
+  - decided by: 0.4 kB and 50 lines (15 of them the helper), against XState 12.6 kB and 42 lines, `@xstate/store` 3.2 kB and 27 lines, Robot 1.4 kB and 36 lines, all four passing one 15-row table with no timer
+  - status: measured (spike 2 run); `@xstate/store` is shorter but does not rule out illegal states by shape; plain atoms with conventions and named functions against the op union were not built
+  - safety: none added
 - Effect
-  - choice: no, as a default
-  - decided by: tree-shaken gzip of Schema alone and of the relay client with Effect, against a 60 kB budget (the 267 kB is the whole package, not the measure)
-  - status: waits on spike 3
-  - safety: none added; `effect` checked in spike 3
+  - choice: no
+  - decided by: relay client 14.4 kB and 43 lines with Effect against 0.4 kB and 37 lines plain, Schema another 24.6 kB
+  - status: measured (spike 3 run)
+  - safety: none added
 - errors
   - choice: values, `Fault` or the value, no package
   - decided by: lines and gzip of the plain pattern against the `errore` package and Effect tagged errors
   - status: owner's stated preference, package question waits on spike 3
   - safety: none added; `errore` checked in spike 3
 - schema
-  - choice: hand checks, no fallback chosen
-  - decided by: built gzip, lines and error text for hand checks, Valibot, `zod/mini`, Effect Schema; zod wins within about 3 kB
-  - status: waits on spike 3, whole-package sizes looked up but not the measure
-  - safety: none added; `valibot`, `zod` checked in spike 3
+  - choice: open for the owner; default hand checks until the parsed shapes grow, then Valibot
+  - decided by: hand 0.7 kB and 62 lines, Valibot 2.3 kB and 39 lines, `zod/mini` 7.2 kB and 39 lines with poor default errors, Effect Schema 24.6 kB, ArkType 46.5 kB
+  - status: measured (spike 3 run); by the plan's rule Valibot wins, the owner uses zod and Effect Schema elsewhere and Valibot nowhere
+  - safety: none added; `valibot@1.5.0` (2026-09-09, 0 dependencies, one maintainer, 33.1 M weekly) passed the owner's Socket gate in the lab
 - renderer
-  - choice: `markdown-it`, about 43.8 kB of the first load
-  - decided by: source lines on block tokens, `marked` (15 kB) has none
+  - choice: `markdown-it`, 40.8 kB built in the lab, about 43.8 kB of phase 1's first load; its role becomes print and peek once the editor arrives
+  - decided by: source lines on block tokens; `marked` does have top-level lines, so the earlier "has none" was wrong
   - status: built in phase 1, size measured in the build
   - safety: `markdown-it@15.0.3` (published 2026-10-16); socket.dev answered HTTP 403 to the builder and to the reviewer, so registry facts stand in; installed through the owner's `socket npm` alias, which reported no new risks; exact pin, no install scripts, repository verified
 - editor
-  - choice: edit the formatted page, block style, lighter than Notion; library not chosen
-  - decided by: direction by the owner; library by round trip (0 lines changed unedited, one line for a one-word edit), caret across an outside rewrite, line mapping, gzip, safety, Preact fit
-  - status: direction decided by the owner, library waits on the editor spike (spike 16)
-  - safety: every candidate checked in spike 16; fallback `@codemirror/*` checked in spike 1
+  - choice: direction decided by the owner (edit the formatted page); the library is the owner's call between two routes, not made
+  - decided by: CodeMirror live preview, 0 changed lines, exact line mapping, caret kept, 109.5 kB, 47 ms at 200 kB; Milkdown kit tuned, 5 of 52 and 24 of 79 lines rewritten once, caret jumps, 138.5 kB, 1.5 s at 200 kB, 145 transitive packages
+  - status: measured (spike 16 run); IME, touch, screen readers, Safari and Firefox, and the attack fixture against the editor are unmeasured
+  - safety: `@codemirror/view@6.43.15`, `state@6.7.6`, `commands@6.11.1`, `language@6.13.1`, `@lezer/markdown@1.8.1` and `@milkdown/kit@7.23.0` passed the owner's Socket gate in the lab, no install scripts; `@milkdown/crepe` was blocked
+- sanitizer
+  - choice: none, `html: false` and the attack fixture
+  - decided by: 0 of 16 attack strings in the DOM, DOMPurify would add 11.3 kB
+  - status: measured for `markdown-it`, not yet for an editor
+  - safety: no package
+- budget
+  - choice: the owner's call; suggested first load at most 40 kB, editor chunk at most 120 kB (CodeMirror) or 150 kB (Milkdown)
+  - decided by: shell 15.4 kB, `markdown-it` 40.8 kB, editor chunks 109.5 and 138.5 kB, phase 1 as built 53.5 kB
+  - status: parts measured, 10 to 20 kB of app code assumed
+  - safety: no package
 - anchors
   - choice: origin version and line, one `track` call, never `rebase`
   - decided by: a round trip through `CommentStore.rebase` flags the thread lost on its own text
   - status: measured here (node script on `src/core`), corpus waits on spike 10
   - safety: no package
 - stale writes
-  - choice: `PUT /doc?base=<n>`, 409 when the tip moved
-  - decided by: silent overwrites in ten trials with and without `base`
-  - status: waits on spike 11
+  - choice: `PUT /doc` merges against the text the tab last served, 409 on the same lines
+  - decided by: the person's edit left the tip in 3 of 3 cases without a base, merged in 2 and 409 in 1 with it
+  - status: measured locally (`research/web-lab/transport/REPORT.md`), live agents wait on spike 11
+  - safety: no package
+- cursor
+  - choice: ack by `next` only
+  - decided by: 0 of 300 events lost by ack, 127 and 165 of 300 lost on send
+  - status: measured locally
+  - safety: no package
+- replies
+  - choice: deduped on an equal last entry by the same author
+  - decided by: 116 and 101 of 300 doubled without, 0 of 300 with
+  - status: measured locally
+  - safety: no package
+- sealing the agent path
+  - choice: no
+  - decided by: 16 lines of `sh`, 5 binaries, 6 failure points
+  - status: measured locally
+  - safety: no package
+- folder channel
+  - choice: parked, needs a spike
+  - decided by: 0 lost of 300, nothing hosted, Chrome and Edge only
+  - status: agent side measured, browser side unbuilt
+  - safety: no package
+- calls
+  - choice: five documented
+  - decided by: `GET /threads` and `POST /threads?line=N` were used 0 times in 6 relay trials
+  - status: measured locally
   - safety: no package
 - showing agent changes
   - choice: banner with a real diff
   - decided by: people who spot a deleted sentence, glow against the banner
   - status: waits on spike 12
   - safety: no package
-- shell agents or chat apps first
-  - choice: relay order, copy-out loop optional
-  - decided by: clean rounds in two chat apps, and the owner
-  - status: open, waits on spike 13
+- chat apps
+  - choice: copy-out loop, in v1
+  - decided by: the answer parsed 5 of 5, 26 lines, no relay
+  - status: measured with one model, real chat apps wait on spike 13
   - safety: no package
 - borrowed core
   - choice: import six modules
-  - decided by: 646 lines, no node imports
-  - status: measured (`wc -l`, grep)
+  - decided by: 646 lines, no node imports, 2.6 kB gzip built, `parseDocument` alone 0.5 kB
+  - status: verified in a browser build and run in Chromium; the modules use `toSorted`, so the floor is ES2023 (Chrome 110, Safari 16, Firefox 115, from memory, not checked)
   - safety: no package
 - storage
   - choice: one IndexedDB record per version plus one session record, whole text
@@ -1078,13 +1206,13 @@ No package has been checked yet, because nothing has been installed by this spec
   - safety: no package
 - PDF
   - choice: print CSS
-  - decided by: page quality on three browsers, against jsPDF 130 kB, html2pdf 264 kB, paged.js 93 kB
-  - status: sizes looked up, quality waits on spike 5
+  - decided by: page quality on three browsers, against jsPDF 129.2 kB first plus 106.0 kB lazy for text placed by coordinates (measured), html2pdf 264 kB and paged.js 93 kB (looked up)
+  - status: quality waits on spike 5; with CodeMirror the print copy is rendered separately; page numbers through `@page` margin boxes are Chrome 131 and later only as far as verified
   - safety: none added
 - agent wait
-  - choice: long poll, 90 s
-  - decided by: 26 runs under a 100 s timeout worked in one transcript
-  - status: measured once, Cloudflare side waits on spike 4
+  - choice: long poll, length chosen by the agent, default 90 s, at most 590 s
+  - decided by: a stream wakes `curl` 3 to 18 s late, Codex chose 55 s in 3 of 3 runs, Claude 540 s in 2 of 2
+  - status: measured locally, Cloudflare side waits on spike 4
   - safety: no package
 - prompt
   - choice: one line plus fetched text
@@ -1127,7 +1255,7 @@ A sceptical product and data-model review, 2026-11-15, each point checked agains
 Adopted:
 
 - Anchors by origin and one `track` call (measured, see Versions).
-- `PUT /doc?base=<n>` with 409, the version on `GET /doc`, the banner and a real diff.
+- Stale-write protection with 409 (its shape later changed by the transport lab to a merge on the served text), the banner and a real diff.
 - Burst limits of 5 minutes and 2,000 characters, and the three never-dropped kinds of version.
 - Three liveness states and three per-thread marks.
 - One agent, one cursor, five calls, trimmed events, no embedded thread.
@@ -1140,8 +1268,7 @@ Adopted:
 
 Adopted with a change:
 
-- "`GET /doc` returns the version number": as a `version` header, not in the body, so the body stays pure markdown.
-  That adds one optional field to the relay's answer frame.
+- "`GET /doc` returns the version number": first taken as a header, then dropped with `?base=<n>` when the transport lab showed a number does not name a text.
 - "`write` events carry a list of ranges or just the version number": ranges, because the agent can then skip a re-read when the change is far from its work.
 
 Open, the owner decides: questions 6 to 9 below.
@@ -1158,11 +1285,12 @@ In:
 - Threads.
 - Connect: the prompt, the relay, the five calls, the banner and diff, the three liveness states.
 - Loss guards: persist, the export notice, the spare slot.
+- Chat apps without a shell: the copy-out loop.
 - Bundle out and in.
 
 Out, on purpose:
 
-- MCP and chat apps without a shell (explored later).
+- MCP (explored later).
 - More than one document, a document library, sync, accounts, install as an app.
 - Sharing with a person, and with it sealed frames between browsers.
 - Archive, checkpoint and version calls for the agent, new comments by the agent, a second agent in a room.
@@ -1182,16 +1310,25 @@ Out, on purpose:
 5. One document at a time?
    Default: yes, a new one replaces the session after offering the bundle.
 6. Shell agents or chat apps first?
-   Reviewer's default: chat apps, so phase 1b (copy-out loop) before the relay.
-   My default until spike 13 and the owner say otherwise: the relay order, with 1b optional.
+   Answered by building both: the copy-out loop is in v1 and needs no relay, the relay path follows.
+   Still the owner's call: which of the two the first screen leads with.
 7. Toolbar undo and redo over versions, or only the editor's undo, the picker and Revert?
    Default: keep, with the two edge cases pinned by tests.
 8. Which editor library?
    The direction is decided by the owner (edit the formatted page, block style).
-   The library waits on spike 16, with CodeMirror or a textarea as the fallback.
+   Spike 16 has run, and two routes remain (Editor).
+   CodeMirror 6 live preview: 0 changed lines, 109.5 kB, 47 ms at 200 kB, the Obsidian feel, no grid tables or block handles yet.
+   Milkdown kit, tuned: real blocks and grid tables, 138.5 kB, rewrites 5 of 52 and 24 of 79 lines once, 1.5 s at 200 kB, caret jumps on a patch until fixed.
+   Default: none, the owner decides, and phase 2 waits on it.
 9. PDF only, or docx as well?
    Default: PDF only.
    Docx needs a writer library and its own quality bar.
+10. Which schema route?
+   Hand checks 0.7 kB and 62 lines, Valibot 2.3 kB and 39, `zod/mini` 7.2 kB and 39.
+   Default: hand checks until the parsed shapes grow, then Valibot.
+11. Which size budget?
+   Suggested: first load at most 40 kB, editor chunk at most 120 kB (CodeMirror) or 150 kB (Milkdown).
+   Default: the suggested numbers, until the owner sets others.
 
 ## Evidence for the wait loop
 
@@ -1233,12 +1370,12 @@ Measured or looked up for this round, 2026-11-15: package sizes from the Bundlep
 
 Assumed, not tested:
 
-- Cloudflare holds an HTTP request open for 100 seconds while the client stays connected.
+- Cloudflare holds an HTTP request open for 100 seconds, or for 600, while the client stays connected.
 - The free plan arithmetic for held waits.
 - Chrome and Safari take the suggested PDF filename from the page title.
 - Jotai works under `preact/compat`.
 - Everything in "MCP, explored later".
 - Agents run the one-line prompt's `curl` and follow fetched instructions without being asked twice.
-- Agents follow the `next` URL reliably.
-  If not, the fallback is to move the cursor when the answer is sent.
+- Agents follow the `next` URL on a real domain in a default session.
+  On `localhost` they did: 9 of 10 and 7 of 8 waits carried the ack, and the first cannot (measured).
 - The user pains in "Why".

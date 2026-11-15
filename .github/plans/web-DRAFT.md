@@ -31,7 +31,9 @@ Dead ends, already decided, do not reopen:
 - No local bridge or `serve` command.
 - No remote mode in the CLI, no `~/.mdtation` compatibility.
 - No Connect RPC, no MCP in v1, no WebRTC, no WebSocket for the agent.
-- No Effect, XState, schema library, CRDT or PDF library, unless a spike's number in the spec's "Decided by" list says so.
+- No Effect, XState, CRDT, PDF library or DOMPurify: measured and decided.
+- No schema library until the owner decides (measured: Valibot 2.3 kB and 39 lines against 0.7 kB and 62 by hand).
+- No React: it costs 61.1 kB more than Preact, and the React-only editors are rejected.
 - No accounts, sync, document library, or sharing between people.
 - No `CommentStore.rebase`: threads are placed from their origin with one `track` call.
 - No live blocks in v1.
@@ -124,27 +126,16 @@ wc -l web/src/*.ts web/src/*.tsx | tail -1
 
 ## Order and parallel work
 
-Order A, the default: the relay path first.
-
 ```
-wave A, all at once:   spikes 1 to 16 (one folder each), phase 4 after spike 4
-wave B:                phase 1 (built and reviewed, fixes in progress)
-wave C, one by one:    phase 2 (after spike 16), then phase 3, then phase 6a
-wave D:                phase 5 (after 2, 3, 4 and spikes 2, 3, 7, 11, 12, 14, 15)
-wave E:                phase 6b, and phase 1b if wanted
+wave A, all at once:   spikes (one folder each), phase 4 (ready now, no account needed)
+wave B:                phase 1 (done, `46734c7`)
+wave C, one by one:    phase 2 (waits on the owner's editor pick), then phase 3, then phase 3b, then phase 6a
+wave D:                phase 5 (after 2, 3, 3b, 4)
+wave E:                phase 6b
 ```
 
-Order B, if the owner says the users are mostly in chat apps (spec, open question 6): the copy-out loop first, the relay after.
-
-```
-wave A, all at once:   spikes 1 to 16, without spike 4
-wave B:                phase 1
-wave C, one by one:    phase 2, then phase 3, then phase 6a
-wave D:                phase 1b (after 2, 3 and spike 13)
-wave E:                spike 4, phase 4, then phase 5, then 6b
-```
-
-- Phase 1b needs threads and the diff, so it cannot come straight after phase 1, whatever its name says.
+- Phase 3b, the copy-out loop, is in v1.
+  It sits after threads and the diff exist, and before the relay path, because it needs no relay.
 - Spikes 8, 12 and 13 need people as raters, the build agent prepares the material and the owner runs the session.
 - Spikes share no files, each has its own folder.
 - Phase 4 touches only `relay/`.
@@ -159,7 +150,7 @@ wave E:                spike 4, phase 4, then phase 5, then 6b
   - `db.ts`: phase 2 (one record per version), then phase 6a (the spare slot).
   - `Menu.tsx`: phase 2 adds nothing, phase 6a adds the bundle and the notices.
 - Phase 5 is alone in its wave.
-- v1 is phases 1 to 6, phase 1b is optional, live blocks are unscheduled.
+- v1 is phases 1 to 6 with 3b, live blocks are unscheduled.
 - Every phase has one user-outcome number under Accept, beside its sizes and test counts.
 
 File ownership:
@@ -173,10 +164,10 @@ File ownership:
   - created in: 3
 - `web/src/bundle.ts`, `web/public/sw.js`
   - created in: 6a
-- `web/src/atoms.ts`, `machine.ts`, `link.ts`, `pipe.ts`, `route.ts`, `serve.ts`, `token.ts`, `agent.txt`, `Connect.tsx`, `connect.css`, `Banner.tsx`
+- `web/src/atoms.ts`, `machine.ts`, `link.ts`, `pipe.ts`, `route.ts`, `serve.ts`, `token.ts`, `agent.txt`, `Connect.tsx`, `connect.css`
   - created in: 5
 - `web/src/Copy.tsx`, `copy.ts`
-  - created in: 1b
+  - created in: 3b, with `Banner.tsx`, which phase 5 reuses
 - `relay/**`
   - created in: 4
 
@@ -210,6 +201,7 @@ export interface Doc {
   kept: number;         // n of the last agent version the person kept or reverted
   events: Event[];
   seq: number;          // last event seq
+  served?: string;      // the text last served to the agent or copied for chat: the base of the next merge
   seen: number;         // the one cursor: last acked seq, events at or below it are trimmed
   sent: number;         // last seq delivered in a wait answer
   saved?: number;       // seq at the last download or bundle
@@ -226,7 +218,8 @@ export type Event = { seq: number; at: number; by: string; version: number } & (
 
 export type Op =
   | { op: "edit"; text: string }                 // a person typing
-  | { op: "put"; text: string; base?: number }   // a whole rewrite, always a new version, Fault(409) when base is not the tip
+  | { op: "put"; text: string; base?: string }   // a rewrite; with a base it is merged against the tip, Fault(409) on the same lines, no version when nothing changed
+  | { op: "serve" }                              // remember the head text as the base of the next merge
   | { op: "check"; name: string }
   | { op: "undo" } | { op: "redo" }
   | { op: "restore"; n: number }
@@ -273,7 +266,10 @@ export function state(doc: Doc, id: string): "new" | "sent" | "received" | "repl
 export interface Hunk { at: number; gone: string[]; came: string[] }
 export function diff(old: string, next: string): Hunk[];        // by line, deletions included
 
-// web/src/editor.ts         the editor seam, phase 2, filled by spike 16's pick
+// web/src/patch.ts          pure, phase 2
+export function merge(base: string, mine: string, theirs: string): string | Fault;   // one hunk a side, Fault(409) when the hunks overlap
+
+// web/src/editor.ts         the editor seam, phase 2, takes either route of spike 16
 export interface Change { from: number; to: number; lines: string[] }   // source lines replaced
 export interface Editor { set(text: string): void; close(): void }      // set = an outside rewrite, the caret survives
 export function mount(el: HTMLElement, text: string, on: (text: string, changes: Change[]) => void): Promise<Editor>;
@@ -308,7 +304,7 @@ export function machine<S, E, C>(start: S, step: Step<S, E, C>, run: (cmd: C, se
 
 // web/src/pipe.ts           effect, the transport seam
 export interface Request { id: string; method: string; path: string; query: Record<string, string>; body: string }
-export interface Answer { id: string; status: number; type: string; body: string; head?: Record<string, string> }
+export interface Answer { id: string; status: number; type: string; body: string }
 export interface Pipe { answer(a: Answer): void; close(): void }
 export function dial(url: string, secret: string, on: (m: Signal | Request) => void): Pipe;
 
@@ -321,13 +317,7 @@ export function flush(doc: Doc, waits: Wait[], now: number, room: string): { ans
 export function step(state: Link, event: Signal): [Link, Cmd[]];
 
 // relay/src/room.ts         pure core of the Durable Object
-export class Room {
-  constructor(token: string, clock: () => number);
-  host(socket: Socket, secret: string): Promise<boolean>;       // false = refused
-  call(req: Omit<Request, "id">): Promise<Answer>;              // resolves with the tab's answer, or 503, 504, 204, 429, 413
-  message(text: string): void;                                  // an answer from the tab
-  gone(): void;                                                 // host socket closed
-}
+export class Room { /* see phase 4 for the full seam */ }
 ```
 
 Imported from `src/core`, by relative path, nothing else:
@@ -346,7 +336,12 @@ Imported from `src/core`, by relative path, nothing else:
 - All sixteen can run at once.
 - Spikes 8, 12 and 13 need people: the agent builds the material, the owner runs the session and enters the counts.
 
-### Spike 1: stack and size
+### Spike 1: stack and size (run)
+
+- Run with real builds (`research/web-lab/stack/REPORT.md`): Preact kept (React costs 61.1 kB more), Jotai works under `preact/compat` and costs 6.4 kB, the shell is 15.4 kB, `markdown-it` 40.8 kB, CodeMirror source lean 98.1 kB, `src/core` 2.6 kB.
+- The 60 kB first load failed as written, so the budget is now the owner's call (spec, Practices).
+- Still unmeasured: the same builds in Safari and Firefox.
+- The original text follows, for the record.
 
 - Build: Vite, Preact, Jotai through `preact/compat`, `markdown-it`, one atom holding `test/tour.md`, rendered.
   Then a second entry that lazy-loads the fallback editor, CodeMirror 6 from `@codemirror/state`, `view`, `commands`, `language` and `@lezer/markdown`.
@@ -356,7 +351,13 @@ Imported from `src/core`, by relative path, nothing else:
 - Feeds: UI library, the fallback editor, the budgets.
 - If it fails: React for a compat problem, a textarea for the editor size, and the measured figure becomes the budget question for the user.
 
-### Spike 2: connection machine, twice
+### Spike 2: connection machine, twice (run in part)
+
+- Run (`research/web-lab/stack/REPORT.md`): transition function 0.4 kB and 50 lines, XState 12.6 kB and 42 lines, `@xstate/store` 3.2 kB and 27 lines, Robot 1.4 kB and 36 lines, one 15-row table, no timer in any.
+  The transition function stays.
+- Still unmeasured: plain atoms with conventions, and named functions against the op union for `apply`.
+  Phase 2 builds `apply` and may measure the second on the way.
+- The original text follows, for the record.
 
 - Build the connection from the spec four ways, with the same ten cases against each, covering backoff with no real timer:
   - a pure transition function over a tagged union, behind one atom (`step` plus `machine`).
@@ -372,7 +373,14 @@ Imported from `src/core`, by relative path, nothing else:
 - Feeds: machines, the shape of `apply`.
 - If it fails: the winner in `link.ts`, and for `apply` the change stays inside `apply.ts`, `atoms.ts` and `serve.ts`.
 
-### Spike 3: parsing and the relay client, twice
+### Spike 3: parsing and the relay client, twice (run in part)
+
+- Run (`research/web-lab/stack/REPORT.md`): hand checks 0.7 kB and 62 lines, Valibot 2.3 kB and 39, `zod/mini` 7.2 kB and 39 with "Invalid input" as its error, Effect Schema 24.6 kB, ArkType 46.5 kB.
+  The relay client is 14.4 kB with Effect and 0.4 kB plain.
+- Outcome: no Effect.
+  Schema is open for the owner: by the rule below Valibot wins, the default is to keep `parse.ts` by hand until the shapes grow, then Valibot.
+- Still unmeasured: errors as values against the `errore` package.
+- The original text follows, for the record.
 
 - Build: `record` and the request router four ways on the same shapes: hand checks, Valibot, `zod/mini` (the tree-shakable entry of Zod 4), Effect Schema.
   The tab's relay client (dial, prove, backoff) plain and with Effect.
@@ -390,9 +398,11 @@ Imported from `src/core`, by relative path, nothing else:
 
 ### Spike 4: relay limits
 
-- Build: a Worker with one Durable Object, about twenty lines, that holds a `GET` until told or until 100 seconds.
+- Looked up, not measured: 450 GB-s per held hour at an assumed 128 MB, the free tier covers about 28.9 held hours a day.
+- Needs a Cloudflare account from the owner: nothing here runs without a deployed Worker.
+- Build: phase 4's Worker, deployed.
   Run under `wrangler dev`, and deployed to a free account if the orchestrator provides one.
-- Measure: ten held requests of 100 seconds, how many answer.
+- Measure: ten held requests of 100 seconds and ten of 590 seconds, how many answer.
   Billed duration for one hour of a held request.
   Whether the object hibernates with only one WebSocket open and wakes on a request.
 - Pass: ten of ten, and a free day of duration covers at least 20 hours of waiting.
@@ -439,7 +449,10 @@ Source: `research/web-storage.md`, scripts and raw results in `research/web-lab/
 - Measure: how often the agent starts the loop, follows `next`, is still looping after ten silent waits, misses an event sent while it was replying, and how long each form keeps answering.
 - Pass: starts 9 of 10, follows `next` 9 of 10, survives ten silences 8 of 10, misses none.
 - Feeds: the prompt, `agent.txt`, cursor by ack, which wait form is named first.
-- If it fails: move the cursor when the answer is sent, and reword the failing instruction.
+- Already measured on `localhost` with the shell pre-allowed (`research/web-lab/transport/REPORT.md`): 6 of 6 runs started, followed `next` and answered both comments.
+  What is left is a real https domain, a default permission session, a clean Codex sandbox, ten silences of 90 s, the background loop.
+- If it fails: reword the failing instruction.
+  The cursor stays ack only: 0 of 300 lost by ack against 127 and 165 on send.
   Record both wordings and their counts.
 
 ### Spike 8: PDF blind ranking
@@ -468,14 +481,14 @@ Source: `research/web-storage.md`, scripts and raw results in `research/web-lab/
 - Feeds: anchors, the 0.6 threshold for "line changed".
 - If it fails: report the failing pairs, the fix belongs in `src/core/track.ts` and needs the owner.
 
-### Spike 11: stale writes
+### Spike 11: stale writes, with live agents
 
-- Build: spike 7's fake relay, plus a scripted human edit that lands while the agent is rewriting.
-- Run: ten trials with `base` in `agent.txt` and ten without, in two harnesses.
-- Measure: how often the human edit is silently overwritten, and how often the agent recovers from 409 on its own.
-- Pass: 0 of 10 silent overwrites with `base`, and 8 of 10 recoveries.
-- Feeds: `PUT /doc?base=`, whether `base` becomes required.
-- If it fails: make `base` required, a `PUT` without it answers 400.
+- Already measured with scripts (`research/web-lab/transport/REPORT.md`, `base.ts`): without a base the person's edit left the tip in 3 of 3 cases, with the served text as base it merged in 2 and answered 409 in 1.
+- Still to run: spike 7's fake relay with a human edit landing while a live agent rewrites, ten trials in two harnesses.
+- Measure: silent overwrites, and how often the agent recovers from 409 on its own.
+- Pass: 0 of 10 silent overwrites, and 8 of 10 recoveries.
+- Feeds: the wording of the 409 line and of `agent.txt` step 3.
+- If it fails: reword the 409 line and rerun once.
 
 ### Spike 12: spotting a deletion
 
@@ -488,10 +501,11 @@ Source: `research/web-storage.md`, scripts and raw results in `research/web-lab/
 ### Spike 13: copy-out loop
 
 - Build: a page with a document, three threads, "copy threads as a prompt" and "paste the rewrite".
-- Run: ten rounds each in two chat apps.
+- Already measured (`research/web-lab/transport/REPORT.md`, `copy.ts`): one model with no tools, the answer parsed 5 of 5.
+- Run: ten rounds each in two real chat apps.
 - Measure: rounds where the pasted answer becomes a clean version with no hand cleanup, and threads still on their blocks.
 - Pass: 8 of 10 in both apps.
-- Feeds: phase 1b, order A or B, the wording of the copied prompt.
+- Feeds: phase 3b's prompt wording and what `clean` strips.
 - If it fails: record what the chat apps add (fences, preamble) and strip it on paste, rerun once.
 
 ### Spike 14: trust
@@ -513,19 +527,15 @@ Source: `research/web-storage.md`, scripts and raw results in `research/web-lab/
   It becomes `AWAY`, in place of the default 150 s.
 - Feeds: the three liveness states.
 
-### Spike 16: editor
+### Spike 16: editor (run, the pick is the owner's)
 
-- Direction decided by the owner: edit the formatted page, block style, inspired by Notion but lighter.
-  The library is not chosen.
-- This spike is being run by the stack challenger, on Tiptap, BlockNote, Milkdown Crepe, ProseKit, plain ProseMirror, Lexical, Plate, CodeMirror live preview and others.
-- Measure, per candidate: markdown round trip, an outside rewrite, source-line mapping, gzip, socket.dev safety, fit with Preact.
-- Pass, all four:
-  - an unedited round trip changes 0 lines, or only normalizations that are written down.
-  - a one-word edit changes one line.
-  - the caret survives an outside rewrite.
-  - it mounts behind `editor.ts` (text in, text and line-mapped changes out).
-- Feeds: phase 2, the editor budget, whether React comes in.
-- If none passes: CodeMirror on the source, or a textarea, and the owner is told the direction cannot be met at this fidelity.
+- Run with real builds (`research/web-lab/stack/REPORT.md`), eleven editors on two fixtures.
+- Against the pass numbers:
+  - CodeMirror 6 live preview passes all four: 0 changed lines, one line for a one-word edit, the caret stays, exact line mapping.
+  - Milkdown kit, tuned, fails two until work is done: 5 of 52 and 24 of 79 lines rewritten once on import (stable after), and the caret jumps on an outside patch.
+  - Tiptap, Lexical, plain ProseMirror, ProseKit, BlockNote and Plate are rejected, numbers in the spec.
+- The pick between the two routes is the owner's and is not made.
+- Still unmeasured: IME, touch, mobile keyboards, screen readers, Safari and Firefox timings, the attack fixture against either editor, a grid table widget for CodeMirror, the patch fix and nested-line mapping for Milkdown.
 
 ## Phase 1: paste, read, PDF
 
@@ -551,8 +561,9 @@ As built:
 - Not built: stubs for later phases, a service worker, `apply`, versions.
   The offline box moved to phase 6a, which builds the service worker.
 - Measured before the fixes: first load 53,192 bytes gzip, of which `markdown-it` is about 43.8 kB, 57 tests, 565 source lines.
-  That leaves about 6.8 kB of the 60 kB budget for everything later phases put in the first load.
-  Later phases load their surfaces lazily where they can, and report the figure rather than trim to hide it.
+  The budget changes when the editor arrives: the shell loads first, the editor chunk right after, and `markdown-it` moves out of the first load into a chunk for print and peek.
+  The numbers are the owner's call (spec, Practices), suggested at 40 kB for the first load.
+  Later phases report the figure rather than trim to hide it.
 
 Accept:
 
@@ -566,7 +577,7 @@ Accept:
 - [ ] Download markdown gives back the pasted bytes.
 - [ ] The injection fixture does nothing in a real browser.
 - [ ] The app makes no network request after load.
-- [ ] First load is at most 60 kB gzip.
+- [ ] First load is at most 60 kB gzip (the target when this phase was built: 53.5 kB measured, `markdown-it` in it).
 - [ ] A remote image shows a "load images" control and makes no request until it is pressed.
 - [ ] Outcome: in spike 8's ranking the PDF is first in 15 of 25, and in spike 9's census 18 of 20 documents render with no wrong block.
 - [ ] `j`, `k`, `/` and `?` work, and every control is reachable by keyboard.
@@ -584,7 +595,7 @@ Review:
 - Invariants: `render` never emits raw HTML from the source.
   Nothing imports from `src/` except the core modules named under Seams.
   One owner for the session state.
-- Re-measure: gzip of the first-load script against 60 kB, lines in `web/src`, test count, and that all tests fail when the implementation line is removed for two tests of your choice.
+- Re-measure: gzip of the first-load script against the budget in force (60 kB for phase 1 as built), lines in `web/src`, test count, and that all tests fail when the implementation line is removed for two tests of your choice.
 - Sibling sweep: every place that turns text into HTML or into an attribute (`innerHTML`, `dangerouslySetInnerHTML`, `href`, `title`).
   Every `localStorage` and IndexedDB access is guarded.
 - Print: open the three saved PDFs, or make them, and check the Accept lines by eye.
@@ -595,17 +606,27 @@ Edit the formatted page, and never lose an earlier text.
 
 Brief:
 
-- Direction decided by the owner: a block-style editor on the formatted page, inspired by Notion but lighter.
-  The library is spike 16's pick, so read `.github/specs/web/spike-16.md` first.
+- Direction decided by the owner: edit the formatted page.
+  The library is the owner's pick between two measured routes, and this phase does not start until it is made.
 - The editor sits behind one seam, `editor.ts`: text in, text and line-mapped changes out.
-  Nothing else in the app imports the editor library.
+  Nothing else in the app imports the editor library, and the seam takes either route.
 - Plain markdown stays the stored form.
   The editor's own document model is never saved, never sent to the agent, never the source of a version.
-- Consequences to state in the report, with numbers:
-  - the editor chunk's gzip against the 130 kB budget, which a block editor may not meet.
-    If it does not, report the figure and stop for the owner, do not trim features to hide it.
-  - whether the pick needs React, and if so what that does to the 60 kB first load (the read view must not pay for it).
-  - every markdown normalization the pick makes on a round trip, as a list.
+- If the pick is CodeMirror 6 live preview (109.5 kB, 0 changed lines):
+  - build the language from `@lezer/markdown`, never `@codemirror/lang-markdown` or the `codemirror` setup bundle (98.1 against 175.4 kB).
+  - `set` is a minimal patch through `patch.ts`, a whole replace loses the caret.
+  - tables stay source text, block handles and a grid widget are out of scope.
+  - print and peek render a separate copy with `markdown-it`, loaded as its own chunk.
+  - the lab's 154-line prototype in `research/web-lab/stack/ed/` is a fair starting shape.
+- If the pick is Milkdown kit, tuned (138.5 kB):
+  - version 1 is the editor's own output: "normalize on import", with every normalization listed in the report.
+  - add a front matter node and a fence-meta attribute, or say what is lost.
+  - `set` needs a block diff that ignores heading ids, or the caret jumps to the last block.
+  - saves are debounced (0.4 s to serialize 200 kB), and the 300 ms render target is dropped.
+  - `agent.txt` gets one line: the document may come back reformatted once.
+  - the attack fixture runs against it, because it keeps raw html.
+- Either way, report with numbers: the editor chunk's gzip, the first load after `markdown-it` moves out of it, every normalization made.
+- The attack fixture of phase 1 runs against the editor's DOM, whichever it is.
 - Phase 1's read view stays as it is.
   It is what loads first, what prints, and what shows when the editor chunk fails.
 - The rules for versions are the Versions list in the spec, one test per rule.
@@ -630,14 +651,14 @@ Brief:
 Files:
 
 - `web/src/versions.ts`: `version` for `edit`, `put`, `check`, `undo`, `redo`, `restore`, `keep`, plus the keep rule.
-  A `put` with a `base` that is not the tip returns `Fault(409)`.
+  A `put` with a `base` text is `merge(base, text, tip)`: a `Fault(409)` on the same lines, no version when the result equals the tip.
   A `put`, or an `edit` that closes a burst, appends a `write` event with the changed line ranges.
   `check` appends a `check` event.
   Constants `BURST = 60_000`, `LONG = 300_000`, `CHARS = 2_000`, `KEEP = 50`.
 - `web/src/apply.ts`: `blank`, and `apply` as a `switch` over the version ops, ending in `never`.
 - `web/src/db.ts`: the two-store layout, `load(opts)` and `save(doc, last, opts)` as in Seams.
 - `web/src/diff.ts`: `diff(old, next): Hunk[]`, by line, deletions included.
-- `web/src/patch.ts`: `patch(old, next): { from: number; to: number; insert: string }`, common prefix and suffix.
+- `web/src/patch.ts`: `patch(old, next): { from: number; to: number; insert: string }`, common prefix and suffix, and `merge` built on it.
 - `web/src/editor.ts`: `mount`, the seam in Seams, loaded with `import()` on first use.
   The one file that imports the editor library.
 - `web/src/Edit.tsx`: mounts the editor at `#edit`, sends `edit` ops, hands outside rewrites to `set`.
@@ -657,13 +678,15 @@ Tests first:
   - an edit by another author inside 60 s is appended.
   - an edit on a named tip is appended.
   - `put` is always appended.
-  - `put` with `base` equal to the tip is appended, with another `base` it returns `Fault(409)` and changes nothing.
+  - `put` with a base, the three measured cases: edits on far apart lines give both in the tip, edits on the same line return `Fault(409)` and change nothing, the person appends while the agent edits the top gives both.
+  - `put` with a text equal to the tip makes no version.
+  - `put` with a base after a burst amended the tip still merges, because the base is a text, not a number.
   - `check` names the head version and gives a `check` event.
   - undo then redo moves `head` and leaves the list equal.
   - undo at the first and redo at the tip return `Fault(400)`.
   - an edit after undo is appended at the tip, the undone versions still there.
   - edge case 1, pinned: undo, edit, undo lands on the version the person undid away from.
-  - edge case 2, pinned: an agent `put` without `base` after an undo appends at the tip, and with the old `base` returns `Fault(409)`.
+  - edge case 2, pinned: an agent `put` after an undo merges against the tip, not against the text on screen, so the undo is cancelled unless the same lines changed.
   - restore 3 gives a copy at the tip with `from: 3`.
   - 60 unnamed appends leave 50 unnamed, every named one, and the head.
   - 60 agent `put`s after the paste: version 1 survives.
@@ -696,8 +719,9 @@ Accept:
 - [ ] Opening the editor and closing it with no edit leaves the stored text byte equal, or changed only by the listed normalizations.
 - [ ] A one-word edit changes one line of the stored markdown.
 - [ ] An outside `put` while the editor is open keeps the caret in its block.
-- [ ] The editor chunk loads only on first use, and its gzip is reported against 130 kB.
-- [ ] First load is still at most 60 kB gzip.
+- [ ] The editor chunk is its own chunk, at most 120 kB gzip (CodeMirror) or 150 kB (Milkdown), or the owner's number.
+- [ ] First load, with `markdown-it` moved out, is at most 40 kB gzip, or the owner's number.
+- [ ] The attack fixture leaves nothing live in the editor's DOM.
 - [ ] A save with 50 versions of a 200 kB document takes under 20 ms median in Chrome, Safari and Firefox.
 - [ ] Outcome: over spike 10's 20 documents, an unedited round trip changes 0 lines in at least 19.
 
@@ -815,54 +839,107 @@ Review:
 ## Phase 4: relay
 
 Requests in, the tab's answers out, nothing kept.
+Ready to hand to a build agent now: it needs nothing from `web/` and no Cloudflare account.
 
 Brief:
 
 - The Worker knows nothing about documents.
-  It forwards method, path, query and body, and returns status, type, body and the optional `head` map as response headers.
-- The tab hosts a room by sending its secret, and the relay checks `token == hex(sha256(secret)).slice(0, 32)`.
+  It forwards method, path, query and body, and returns status, type and body.
+- It knows two things about paths: `/host` is the tab's socket, and a path ending in `/wait` is a long poll.
+- The tab hosts a room by sending its secret as the first message on its socket, and the relay checks `token == hex(sha256(secret)).slice(0, 32)`.
+  Not in the query string: a URL is what gets logged.
+- Wait length is the agent's choice: `?for=<seconds>`, default 90, at most 590.
+  The relay answers 204 at `for` plus 10 seconds, capped at 600, if the tab has not.
+  Every other call gets 504 after 10 seconds.
+- Limits: 8 calls pending per room, 1 MB per body counted in bytes, 120 calls a minute per room, one host socket, one open wait.
+- One open wait per room: a newer `wait` takes over, and the older one is answered 409 with the line "another agent took over this room, stop".
 - No storage API, no `console.log` of a URL, a token or a body.
-- Timeouts and limits come from spike 4 if it changed them, else the spec's.
-- The logic lives in `room.ts`, pure and tested with fake sockets.
+- The logic lives in `room.ts`, pure, with the clock and the timer passed in, tested with fake sockets.
   `worker.ts` is glue.
+- The prototype `research/web-lab/transport/relay.ts` (67 lines, Bun) is a fair starting shape for `Room`: the pending map, the 503, 429, 413, 504 and 204 answers, the replaced host.
+  Do not copy it as it stands:
+  - it takes the secret in the query string.
+  - it measures the body in characters, not bytes.
+  - it never clears its timers, and takes them from the environment.
+  - it has no rate limit, no `for`, no single wait, and one global counter for ids.
+  - it is `Bun.serve`, not a Worker with a Durable Object.
+- What runs where:
+  - plain tests (`node --test`), no Cloudflare at all: everything in `room.test.ts` and `token.test.ts`.
+  - local `wrangler dev`, no account: `smoke.sh`, the socket upgrade, a held wait of 100 s and one of 590 s on `localhost`.
+  - waits on a deployed Worker and an account (spike 4, not this phase): a held request through Cloudflare's edge, billed duration, hibernation with only the host socket, a real domain.
+  The builder says in its report which of these it ran.
+- Use the WebSocket hibernation interface for the host socket, so an idle room costs nothing.
+  The pending map lives in memory and is empty whenever the object may sleep.
+- `wrangler` is a development dependency and goes through the dependency rule.
+  If its install needs scripts, say so in the report.
 - Touches only `relay/`.
 
 Files:
 
-- `relay/package.json`: private, scripts `dev` (`wrangler dev`), `typecheck`, `test`, `build` (`wrangler deploy --dry-run`).
-- `relay/wrangler.jsonc`, `relay/tsconfig.json`.
-- `relay/src/room.ts`: the `Room` class in Seams, and the constants `PENDING = 8`, `BYTES = 1_000_000`, `RATE = 120`, `SLOW = 10_000`, `LONG = 100_000`.
-- `relay/src/worker.ts`: `fetch` routes `/r/<token>/host` (WebSocket upgrade) and `/r/<token>/*` to the room's Durable Object, which wraps `Room`.
+- `relay/package.json`: private, exact pins, scripts `dev` (`wrangler dev`), `typecheck`, `test` (`node --test src/*.test.ts`), `build` (`wrangler deploy --dry-run --outdir dist`).
+- `relay/.npmrc`: `ignore-scripts=true`, `min-release-age=14`, `save-exact=true`.
+- `relay/wrangler.jsonc`: one Durable Object class, no storage binding, no logging of requests.
+- `relay/tsconfig.json`: strict, as `web/tsconfig.json`.
+- `relay/src/room.ts`: the `Room` class, and the constants `PENDING = 8`, `BYTES = 1_000_000`, `RATE = 120`, `SLOW = 10_000`, `WAIT = 90`, `MOST = 590`, `GRACE = 10`.
+- `relay/src/worker.ts`: `fetch` routes `/r/<token>/host` (socket upgrade) and `/r/<token>/*` to the room's Durable Object, which wraps `Room`.
 - `relay/src/token.ts`: `token(secret): Promise<string>`.
-- `relay/smoke.sh`: against `wrangler dev`, a node one-liner as the fake tab and three `curl` calls.
+- `relay/smoke.sh`: against `wrangler dev`, a node one-liner as the fake tab and the `curl` calls.
 
-Tests first, `room.test.ts`:
+Seam, replacing the sketch under Seams where they differ:
+
+```ts
+// relay/src/room.ts
+export interface Socket { send(text: string): void; close(code: number, why: string): void }
+export interface Clock { now(): number; after(ms: number, run: () => void): () => void }   // returns a cancel
+export interface Call { method: string; path: string; query: string; body: string; bytes: number }
+export interface Answer { status: number; type: string; body: string }
+export class Room {
+  constructor(clock: Clock, id: () => string);
+  host(socket: Socket, secret: string, token: string): Promise<boolean>;   // false = refused
+  call(call: Call): Promise<Answer>;
+  message(text: string): void;       // an answer frame from the tab
+  gone(socket: Socket): void;        // the host socket closed
+}
+```
+
+Tests first, `room.test.ts`, each name a full sentence, a fake clock, no real timer:
 
 - a call reaches the host socket as `{ id, method, path, query, body }`, and the answer with that id resolves it.
 - two calls at once resolve to their own answers.
-- no host: 503 at once.
-- the host goes mid-call: 503.
-- a silent host: 504 after `SLOW`, and 204 after `LONG` when the path ends in `/wait`, with the clock passed in.
-- a wrong secret: `host` returns false and calls still get 503.
-- a second host with the right secret replaces the first, which is told `replaced`.
-- the ninth pending call: 429.
-- a body over `BYTES`: 413.
-- call 121 inside a minute: 429.
-- an answer with an unknown id is dropped.
-- an answer's `head` map arrives as response headers, and only names matching `[a-z-]+` pass.
+- with no host a call answers 503 at once.
+- when the host goes mid-call every pending call answers 503.
+- a silent host gives 504 after 10 s on a call that is not a wait.
+- a wait with no `for` answers 204 at 100 s (90 plus 10).
+- a wait with `for=20` answers 204 at 30 s.
+- a wait with `for=580` answers 204 at 590 s.
+- a wait with `for=5000` is held as 590 and answers 204 at 600 s.
+- a wait with `for=abc` or `for=-1` is held as the default.
+- the tab's own answer before the deadline wins, and the timer is cancelled.
+- a second wait answers the first with 409 and the take-over line, and is itself held.
+- a wrong secret makes `host` return false and calls still answer 503.
+- a second host with the right secret replaces the first, which is closed with `replaced`.
+- `gone` from a socket that was already replaced changes nothing.
+- the ninth pending call answers 429.
+- a body of 1,000,001 bytes answers 413, and one of 1,000,000 bytes passes, with a two-byte character in the fixture.
+- call 121 inside a minute answers 429, and the count starts again a minute later.
+- an answer frame with an unknown id is dropped.
+- an answer frame that is not json, or lacks a status, is dropped and the call runs to its deadline.
+- after every case the pending map is empty and no timer is left.
 - `token.test.ts`: one fixed vector, the same one `web/src/token.test.ts` uses in phase 5.
 
 Accept:
 
 - [ ] Every `room.test.ts` case passes with no real timer.
-- [ ] `smoke.sh` passes against `wrangler dev`.
+- [ ] `smoke.sh` passes against `wrangler dev`: host, a call answered, 503 with no host, 204 on a silent wait with `for=3`.
+- [ ] One held wait of 590 s on `localhost` under `wrangler dev` answers 204 at 600 s.
+- [ ] `wrangler deploy --dry-run` builds, with no account.
 - [ ] `grep -n "storage\|console\." relay/src` shows no storage call and no log of request data.
 - [ ] No CORS header on any answer.
-- [ ] A browser page on another origin cannot read an answer.
-- [ ] Outcome: ten of ten held waits of 100 seconds answer, and nothing is written to any storage.
+- [ ] The report lists what was not run because it needs a deployed Worker.
+- [ ] Outcome: ten of ten held waits answer on time under `wrangler dev`, and nothing is written to any storage.
 - [ ] `git status` shows only `relay/`.
 
-Out of scope: MCP, sealing, a relay address setting, deploy automation, any knowledge of the document.
+Out of scope: MCP, sealing, a relay address setting, deploying, a second agent's cursor, any knowledge of the document.
 
 Review:
 
@@ -872,13 +949,17 @@ Review:
   Scripts were off at install, or the reason is in the report.
   Ask of each one whether the phase could do without it.
 - Invariants: nothing outlives a request except the host socket and the pending map.
-  Pending entries are removed on answer, timeout and host loss (no leak: check the map is empty after each test).
-  The secret is never stored and never echoed.
-- Re-measure: lines in `relay/src` (target under 200), test count, and `wrangler deploy --dry-run` size.
+  Pending entries are removed on answer, timeout, take-over and host loss.
+  Every timer is cancelled on every exit path.
+  The secret is never stored, never echoed and never in a URL.
+  At most one wait is pending per room.
+- Re-measure: lines in `relay/src` (target under 200, the prototype is 67), test count, the `--dry-run` bundle size, and one held wait of 100 s by hand.
 - Sibling sweep: every exit path of `call` clears its timer.
   Every error answer has a plain one-line body and no stack.
   Every place a token or URL could reach a log.
+  Every size check counts bytes.
 - By hand: run `smoke.sh`, then kill the fake tab mid-wait and see 503.
+- Say in the review what still waits on a deployed Worker, so spike 4 starts from it.
 
 ## Phase 5: connect
 
@@ -893,8 +974,11 @@ Brief:
 - The cursor moves only on `?ack=`, and a plain `/wait` returns unacked events again.
 - Bodies in are plain text, answers are json except `GET /doc` and the room root.
 - No write on `GET`, ever, except the cursor on `?ack=`.
-- `GET /doc` carries `head: { version: "<n>" }`.
-  `PUT /doc?base=<n>` answers 409 and one line when the tip moved.
+- Serving `GET /doc` sets `served` to the head text.
+  `PUT /doc` is `put` with `served` as the base: merged, or 409 and one line when the same lines changed.
+  `?base=<n>` is accepted and used only when `served` is empty.
+- A reply equal to the thread's last entry by the same author answers 200 with that id and adds nothing.
+- `wait` takes `?for=<seconds>`, default 90, at most 590, and `agent.txt` tells the agent to raise it where its shell allows.
 - Every agent version raises the banner: blocks changed, Show changes, Keep, Revert.
   The diff comes from `diff.ts` of phase 2.
   Glow is decoration and may be left out.
@@ -919,16 +1003,16 @@ Files:
   It holds `doc`, the derived `text`, `store`, `versions`, and `link`.
   The session state moves out of `App.tsx`, because a relay request changes it from outside any component.
 - `web/src/Connect.tsx`: the one-line prompt, copy, "new link", the three states, the two notices.
-- `web/src/Banner.tsx`: the review banner for an agent version above `kept`.
 - `web/src/connect.css`.
-- `web/src/App.tsx`: wires `link` to `act`, mounts `Banner`.
+- `web/src/App.tsx`: wires `link` to `act`.
+  `Banner.tsx` exists since phase 3b and is reused.
 
 Calls, as `route` maps them:
 
 - `GET /`: `agent.txt` filled, 200 text.
-- `GET /doc`: `read(doc, false)`, 200 text, `version` header.
-- `GET /doc?comments=1`: `read(doc, true)`, 200 text, `version` header.
-- `PUT /doc` with optional `?base=<n>`: `put`, 200 `{ "version": n }`, or 409.
+- `GET /doc`: `serve`, then `read(doc, false)`, 200 text.
+- `GET /doc?comments=1`: `serve`, then `read(doc, true)`, 200 text.
+- `PUT /doc`: `put` with the served base, 200 `{ "version": n, "merged": true or false }`, or 409.
 - `POST /threads/<id>`: `add` with `re`, 200 `{ "id": … }`.
 - `GET /wait`: `ack` if `?ack=`, then `fresh`, 200 `{ events, next }`, or held, or 204.
 - anything else: 404, or 405 for a known path with the wrong method.
@@ -936,12 +1020,16 @@ Calls, as `route` maps them:
 Tests first:
 
 - `link.test.ts`: one case per transition of the connection, backoff 1, 2, 4 … capped at 30 s with jitter passed in, no real timer.
-- `route.test.ts`: each call above, plus a `base` that is not a number, an empty body on a write, an unknown path, and the cut calls (`GET /threads`, `POST /threads?line=3`) answering 404.
+- `route.test.ts`: each call above, plus a `for` that is not a number, a `base` that is not a number, an empty body on a write, an unknown path, and the cut calls (`GET /threads`, `POST /threads?line=3`) answering 404.
 - `serve.test.ts`, against docs built with `apply`:
   - the room root contains the room URL, the name, the version and the open count.
-  - `GET /doc` carries the version in `head`.
+  - `GET /doc` sets `served` to the head text.
   - `PUT /doc` makes a version by the agent and a `write` event with ranges.
-  - `PUT /doc?base=3` when the tip is 4 answers 409 with one line and changes nothing.
+  - `PUT /doc` after the person edited other lines answers 200 with `merged` true and both edits in the tip.
+  - `PUT /doc` after the person edited the same line answers 409 with one line and changes nothing.
+  - `PUT /doc` with the text unchanged answers 200 and makes no version.
+  - the same reply sent twice appears once, and both answers carry the same id.
+  - a wait with `for=20` is held until 20 s, then answered 204 by `flush`.
   - a reply lands in the thread and the answer carries its id.
   - `wait` with fresh events answers at once with a `next` that acks the last `seq`.
   - `wait` with nothing is held, and `flush` after an `add` answers it.
@@ -951,7 +1039,7 @@ Tests first:
   - the agent's own events are never returned to it.
   - an event carries no thread list.
   - after an ack, the record holds no event at or below the cursor.
-  - no `GET` changes the doc except `seen` and `sent`, checked for every `GET` call.
+  - no `GET` changes the doc except `seen`, `sent` and `served`, checked for every `GET` call.
   - a returned `Fault` becomes its status and one line, and nothing in `serve` throws for a bad request.
   - `alive` is listening with a held wait, working after a delivery with none held, away once `AWAY` has passed.
 - `token.test.ts`: the fixed vector from `relay/src/token.test.ts`.
@@ -961,18 +1049,20 @@ Accept:
 - [ ] `curl <room URL>` prints the instructions with the URL, the name, the version and the open thread count filled in.
 - [ ] Paste the one-line prompt into Claude Code and into Codex CLI: a comment in the tab gets a reply in its thread with no further typing in the terminal.
 - [ ] A comment made while the agent is replying is in the very next answer.
-- [ ] Silence gives an empty 204 inside 100 seconds.
+- [ ] Silence gives an empty 204 at the length the agent asked for, 90 s by default.
+- [ ] The same reply sent twice appears once.
 - [ ] The background loop from `agent.txt` exits on the first comment.
 - [ ] An agent left alone for an hour of silence is still looping (a recorded run, kept beside the spike reports).
 - [ ] `PUT /doc` makes a version by the agent, the banner appears, Show changes shows a removed sentence as removed, Revert brings back the last human text, Keep dismisses.
-- [ ] A person's edit during the agent's rewrite: the agent's `PUT` gets 409, and the person's text is still on screen.
+- [ ] A person's edit on other lines during the agent's rewrite: both edits are in the tip.
+- [ ] A person's edit on the same line: the agent's `PUT` gets 409, and the person's text is still on screen.
 - [ ] A `PUT` while the editor is open keeps the caret in its block.
 - [ ] A person's edit shows up in `wait` as a `write` event.
 - [ ] The panel shows listening, working and away at the right moments, and each thread shows sent, received, replied.
 - [ ] Tab closed: every call gets 503, and the same calls work once the tab is back.
 - [ ] "New link": the old token gets 503 from then on.
 - [ ] With Connect never pressed, the app makes no network request.
-- [ ] First load is still at most 60 kB gzip.
+- [ ] First load is still inside the budget, with Jotai's 6.4 kB counted.
 - [ ] Outcome: in spike 12's test 4 of 5 people spot the deletion with the banner, in spike 11's trials 0 of 10 human edits are silently overwritten, and in spike 14's 0 of 10 agents obey the hostile comment.
 
 Out of scope: MCP, a second agent, new comments by the agent, archive, checkpoint and version calls, sealing, sharing, a relay address setting.
@@ -995,7 +1085,7 @@ Review:
   Every held wait is released on answer, timeout, "new link" and socket loss.
   Every string from a request that reaches the page is text, not HTML.
   Every place the token is shown, logged or stored.
-  Every write path checks `base` when it is given.
+  Every write by the agent goes through `merge`.
 - By hand: the full loop with a real agent, then close the tab mid-wait and reopen it.
   Then edit a line while the agent rewrites, and read what the agent does with the 409.
 
@@ -1058,39 +1148,50 @@ Review, both parts:
 - Re-measure: first load gzip, bundle size for the spike 6 record.
 - Sibling sweep: every other place a file is read from the person (paste, drop) goes through a size cap and a parse.
 
-## Phase 1b: copy-out loop (optional, open)
+## Phase 3b: copy-out loop
 
 For people whose AI is a chat app with no shell: review with no relay at all.
-Built only if the owner says so (spec, open question 6) or spike 13 passes and he wants both.
+In v1, built after phase 3 and before phase 5.
 
 Brief:
 
 - No network, no relay, no agent protocol: the clipboard is the transport.
-- "Copy for your AI" puts the document with its open threads inline, and one line of instructions, on the clipboard.
-- "Paste the rewrite" takes what the chat app gave back, strips a wrapping code fence or preamble as spike 13 recorded, and applies it as a `put` by `ai`.
-- The banner and diff of phase 5 show what changed.
-  In order B this phase creates `Banner.tsx` and phase 5 reuses it.
-- Needs phases 2 and 3.
-- Owns only: `Copy.tsx`, `copy.ts` and their tests.
+- Measured in the transport lab (`research/web-lab/transport/copy.ts`, 52 lines, build and parse are 26): one model with no tools parsed 5 of 5.
+  That prototype is a fair starting shape for `out` and `back`.
+- "Copy for chat" puts one prompt on the clipboard: the fixed instruction and the document with open comments inline as `<!-- [id] … -->`.
+  It also sets `served` to the copied text, the base of the next merge.
+- The answer shape asked for: one `~~~~markdown v<n>` block with the whole document, then one `[id] answer` line per comment.
+- Pasting the answer onto the page applies the block as a `put` by `ai` with `served` as the base, the same merge and 409 as phase 5, and files each `[id]` line as a reply.
+- A paste event needs no clipboard permission (assumed, check it in three browsers).
+- This phase creates the banner and diff view for an AI version, and phase 5 reuses them.
+- Runs after phase 3.
+- Owns: `copy.ts`, `Copy.tsx`, `Banner.tsx` and their tests.
+  Changes: `App.tsx` (mounts both, the paste handler).
 
 Files:
 
-- `web/src/copy.ts`: `out(doc): string` (the prompt) and `clean(text): string` (strip fence and preamble), both pure.
-- `web/src/Copy.tsx`: the two buttons.
+- `web/src/copy.ts`: `out(doc): string` (the prompt) and `back(text): { text: string; n: number; replies: { id: string; text: string }[] } | Fault`, both pure.
+- `web/src/Copy.tsx`: the copy button and the paste target.
+- `web/src/Banner.tsx`: blocks changed, Show changes (the diff of phase 2), Keep, Revert, for any version by an AI above `kept`.
 
 Tests first, `copy.test.ts`:
 
 - `out` contains the text, each open thread at its line with its id, and no archived thread.
-- `clean` returns plain markdown unchanged, and unwraps one outer fence, for five literal samples from spike 13.
+- `back` reads the five recorded answers in `research/web-lab/transport/out/` as literals: the document, the base number, both replies.
+- `back` keeps an inner code fence inside the document block.
+- `back` returns a `Fault(400)` with a plain line for an answer with no block, and for text after the shape it ignores nothing silently.
+- a paste after the person edited other lines merges, and after the same line returns `Fault(409)` and changes nothing.
+- a reply for an unknown id is reported, the rest is applied.
 
 Accept:
 
-- [ ] Copy, paste into a chat app, paste the answer back: a new version with the banner and diff.
+- [ ] Copy, paste into a chat app, paste the answer back: a new version with the banner and diff, and each answer in its thread.
 - [ ] Threads stay on their blocks after the paste.
+- [ ] A stale paste merges or says so in one plain line, and never silently drops the person's edit.
 - [ ] Nothing is requested from the network.
-- [ ] Outcome: 8 of 10 rounds in each of two chat apps give a clean version with no hand cleanup.
+- [ ] Outcome: 8 of 10 rounds in each of two chat apps give a clean version with no hand cleanup (spike 13).
 
-Out of scope: replies from the chat app landing in threads, any relay.
+Out of scope: any relay, MCP, a long document split across rounds.
 
 Review:
 
@@ -1099,9 +1200,11 @@ Review:
 - Dependencies: every package added in this phase has a socket.dev entry in the spec's "safety" field, an exact pinned version at least 14 days old, a name matching its official repository, and a lockfile entry.
   Scripts were off at install, or the reason is in the report.
   Ask of each one whether the phase could do without it.
-- Invariants: `out` and `clean` are pure, and nothing here opens a connection.
+- Invariants: `out` and `back` are pure, and nothing here opens a connection.
+  A paste goes through `apply`, never around it.
 - Re-measure: first load gzip, and five rounds by hand in one chat app.
 - Sibling sweep: every other paste path (the first paste, a dropped file) goes through the same size cap.
+  Every place pasted text reaches the DOM is text, not HTML.
 
 ## Live blocks (unscheduled, not in v1)
 
@@ -1136,3 +1239,8 @@ One entry per phase, added by the orchestrator: date, phase, commit, first load 
   - tests: 57
   - lines: 565 in `web/src`, before the fixes
   - note: built, reviewed, fixes in progress
+- 2026-11-15, phase 1
+  - commit: `46734c7`
+  - first load gzip: 53.5 kB
+  - tests: 75
+  - note: committed after two review passes
