@@ -17,9 +17,12 @@ export interface Meta {
 // html: false escapes every raw tag in the source, so the output only holds tags markdown-it writes itself.
 const md = markdown({ html: false, linkify: false });
 
-md.validateLink = (url) => /^(https?:|mailto:|#|\/|\.|[^:]*$)/i.test(url.trim());
-
 const WEB = /^https:/i;
+// Raster only: an svg can carry script, and no other data url is ever wanted.
+const INLINE = /^data:image\/(png|jpeg|gif|webp);base64,/i;
+
+md.validateLink = (url) =>
+  /^(https?:|mailto:|#|\/|\.|[^:]*$)/i.test(url.trim()) || INLINE.test(url.trim());
 
 md.core.ruler.push("lines", (state) => {
   for (const token of state.tokens) {
@@ -98,7 +101,11 @@ function view(token: Token, views: Record<string, View>): void {
 }
 
 function picture(token: Token, images: boolean): void {
-  if (token.type !== "image" || (images && WEB.test(String(token.attrGet("src") ?? "")))) {
+  if (token.type !== "image") {
+    return;
+  }
+  const src = String(token.attrGet("src") ?? "");
+  if (INLINE.test(src) || (images && WEB.test(src))) {
     return;
   }
   replace(token, `<span class="mt-image">${md.utils.escapeHtml(token.content || "image")}</span>`);

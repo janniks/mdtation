@@ -99,7 +99,7 @@ const attack = [
   "[data](data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==)",
   "[vb](vbscript:msgbox(1))",
   "![img](javascript:alert(1))",
-  "![pixel](data:image/png;base64,iVBORw0KGgo=)",
+  "![vector](data:image/svg+xml;base64,PHN2Zy8+)",
   '<div onclick="alert(1)">x</div>',
   "<svg onload=alert(1)>",
   "<style>body{display:none}</style>",
@@ -113,6 +113,13 @@ test("nothing executable survives from hostile markdown", () => {
     assert.doesNotMatch(tag, /\son\w+=/i, tag);
     assert.doesNotMatch(tag, /(href|src)="\s*(javascript|vbscript|data):/i, tag);
   }
+});
+
+test("an image carried inside the document shows without asking", () => {
+  assert.match(
+    render("![pixel](data:image/png;base64,iVBORw0KGgo=)"),
+    /<img src="data:image\/png;base64,iVBORw0KGgo=" alt="pixel">/,
+  );
 });
 
 test("hostile raw html shows as text", () => {
