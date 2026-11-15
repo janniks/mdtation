@@ -256,6 +256,73 @@ Start with step 1.
   - Or a room the person keeps across sessions, which brings back identity and so is against the session shape.
 - The first is the one to try, and only after the HTTP path is proven with real people.
 
+### Connect RPC, considered
+
+Decision: not in v1, and nothing to adopt now.
+
+What it is: a protocol where a unary call is `POST /<package>.<Service>/<Method>` with a json body, defined in a proto schema, with generated TypeScript clients and servers.
+
+The same two calls in both styles:
+
+```sh
+# wait, as drafted
+curl -s --max-time 100 "$R/wait"
+# wait, as Connect (unary long poll, POST)
+curl -s --max-time 100 -H 'Content-Type: application/json' -d '{}' "$R/doc.v1.Doc/Wait"
+# wait, as Connect GET (allowed for calls marked side-effect free)
+curl -s --max-time 100 "$R/doc.v1.Doc/Wait?connect=v1&encoding=json&message=%7B%7D"
+
+# rewrite, as drafted: the file is the body
+curl -s -T doc.md "$R/doc"
+# rewrite, as Connect: the document must become one escaped json string
+curl -s -H 'Content-Type: application/json' -d "{\"text\": $(jq -Rs . doc.md)}" "$R/doc.v1.Doc/Write"
+```
+
+The seven calls would be `Wait`, `Read`, `ReadWithComments`, `Write`, `Threads`, `Reply`, `Comment`.
+
+Agent leg:
+
+- Unary calls stay within reach of `curl`, but every line grows a header and a json body.
+- The rewrite is the real cost: a whole document as an escaped json string needs `jq` or careful quoting, where today it is `curl -T`.
+  That is exactly where an agent slips.
+- `wait` would stay a unary long poll.
+  Connect streaming wraps each message in a five byte envelope, which `curl` output cannot be read from plainly.
+- The one-line prompt is unchanged, the instructions get longer and harder to follow.
+
+Relay leg:
+
+- Unchanged.
+  Connect has no story for a browser acting as the server, and the tab cannot accept calls.
+- The clean pattern is the one already drafted: the relay forwards method, path and body without knowing them, and the tab maps a path to an op in `serve.ts`.
+  A schema would live only in the tab.
+
+Runtime fit:
+
+- The official server adapters are for Node (`connect-node`, Fastify, Express, Next).
+  A Worker would use the generic handlers, which the docs do not list as supported.
+- In v1 the Worker would not run Connect at all, since it only forwards.
+- Tab side: `@bufbuild/protobuf` is about 28 kB gzip, `@connectrpc/connect-web` about 2 kB plus `@connectrpc/connect`, and the web package is a client, not a server.
+- It brings `buf` and `protoc-gen-es` into a repo that has no code generation.
+- Schema only, with hand-written handlers, is possible, but then it is a document, not a tool.
+
+What it would buy, and when:
+
+- A typed contract and generated clients.
+  Today the only client is an agent reading plain text, and the server and its types are the same `web/src` code.
+- Worth a second look if a typed client appears: a browser guest when sharing comes, an SDK, or a second app.
+
+Others in the niche:
+
+- Plain HTTP as drafted: shortest `curl` lines, text bodies, nothing to install. Chosen.
+- JSON-RPC 2.0: what MCP speaks, one envelope for both, but the same json quoting cost for `curl`.
+- tRPC: TypeScript clients only, no gain for a shell.
+- OpenAPI: a description file for the drafted calls, cheap to add later if someone wants generated docs.
+
+Kept compatible for later:
+
+- The relay forwards any path, so a Connect or JSON-RPC surface can be added in `serve.ts` beside the plain one, mapping to the same ops, with no relay change.
+- Every call is already one op in and one answer out, which is the unary shape.
+
 ## Storage
 
 One document at a time, one record.
@@ -565,6 +632,9 @@ What that decides:
 ## Verified and assumed
 
 Read in code: `Event`, `File`, `CommentStore`, `rebase`, `track`, which core modules are pure, the transcript lines above, the sibling repo files named above (through a subagent).
+
+Checked on the web for Connect, 2026-11-15: the unary POST and GET forms, the streaming envelope, the Node-only adapter list (connectrpc.com docs), and package sizes (Bundlephobia).
+From memory: that the generic Connect handlers can run on a Worker.
 
 Checked on the web in the first round, 2026-11-15: Chrome's local network permission covers loopback, WebKit bug 171934 is open, bundle sizes, Durable Objects free tier numbers.
 
