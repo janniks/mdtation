@@ -627,6 +627,8 @@ Brief:
   - the attack fixture runs against it, because it keeps raw html.
 - Either way, report with numbers: the editor chunk's gzip, the first load after `markdown-it` moves out of it, every normalization made.
 - The attack fixture of phase 1 runs against the editor's DOM, whichever it is.
+- A fence's info string round trips whole, for live blocks later.
+  With Milkdown that needs the fence-meta attribute above (measured as lost without it), with CodeMirror nothing (assumed).
 - Phase 1's read view stays as it is.
   It is what loads first, what prints, and what shows when the editor chunk fails.
 - The rules for versions are the Versions list in the spec, one test per rule.
@@ -722,6 +724,7 @@ Accept:
 - [ ] The editor chunk is its own chunk, at most 120 kB gzip (CodeMirror) or 150 kB (Milkdown), or the owner's number.
 - [ ] First load, with `markdown-it` moved out, is at most 40 kB gzip, or the owner's number.
 - [ ] The attack fixture leaves nothing live in the editor's DOM.
+- [ ] `research/web-lab/blocks/fix/fixture.md` loads and saves byte-identical with nothing edited: the whole info string of a fence survives (`chart bar id=sales`, not only `chart`).
 - [ ] A save with 50 versions of a 200 kB document takes under 20 ms median in Chrome, Safari and Firefox.
 - [ ] Outcome: over spike 10's 20 documents, an unedited round trip changes 0 lines in at least 19.
 
@@ -1208,14 +1211,40 @@ Review:
 
 ## Live blocks (unscheduled, not in v1)
 
-- An exploration is running on live blocks inside documents: agent-authored scripts in sandboxed frames, agent-fed data blocks, self-refreshing declarative embeds, plain embeds, with MDX and lighter syntaxes compared.
-- Nothing here is built until that report lands and the spec gets its own section filled in.
+- Source: `research/web-lab/blocks/REPORT.md`, measured in headless Chromium only.
+  The design is in the spec, "Live blocks, after v1".
+- Nothing here is built in v1, and none of it is decided (spec, open questions 12 to 18).
 - What v1 does so it stays possible, and no more:
   - `render` takes a `views` map from a fence's info string to a function that returns the block's html.
     v1 passes none, so a fenced block renders as code.
-  - The editor seam treats a fenced block as one opaque block of source lines.
-  - The stored form stays plain markdown with fences, so a live block is still text for the agent and for the PDF.
+  - The editor seam treats a fenced block as one opaque block of source lines, info string whole.
+  - The stored form stays plain markdown with fences.
 - What v1 must not do for it: no frame, no script from a document, no change to the content security policy, no new call.
+
+### Phase "blocks": tier 0 and tier 1 (after v1, unscheduled)
+
+- Scope: link-upgrade embeds, `chart` and `live` fences, agent-fed blocks by `id`.
+- Proposals inside it, each the owner's call: `PUT /blocks/<id>`, and pushes to one block inside 60 seconds amend the tip.
+- Starting shape: `research/web-lab/blocks/blocks.ts` (172 lines, measured), which has no consent step and fetches on load.
+- Needs before it starts: the consent step, the `live` policy choice (`connect-src` widened or a sealed fetch frame), a `View` that receives the whole info string.
+- Go only if all hold:
+  - [ ] Agents: at least 95% valid blocks over 30 documents from at least 3 agent CLIs, with only the two-line instruction (lab: 42 of 42 blocks, both syntaxes, over 14 documents and 3 models).
+  - [ ] Size: at most 4 kB gzip added (lab: 3.1 kB with tier 2 included).
+  - [ ] Speed: 20 charts mount in under 5 ms (lab: 0.6 ms).
+  - [ ] Editor: `research/web-lab/blocks/fix/fixture.md` saves byte-identical through the chosen editor (not measured).
+- Also unmeasured: a real PDF with charts, the return path of a sleeping tab, Firefox and Safari.
+
+### Phase "scripts": tier 2 (its own phase, gated)
+
+- Scope: `html live` in a sealed frame, `use=<id>` as its only input.
+- The setup is fixed by the spec: `sandbox="allow-scripts"`, the frame policy as a header on `/frame.html`, `frame-src 'self'` on the page, the prelude that deletes `RTCPeerConnection`, height by message.
+- Go only if all hold:
+  - [ ] The attack fixtures (`fix/attack.md`, `fix/static.md`, `fix/loop.md`) show 0 requests and 0 packets at the other origin in Chromium, Firefox and Safari (lab: 0 in Chromium only).
+  - [ ] 20 script blocks are ready in under 150 ms (lab: 92 ms).
+  - [ ] A reload with no network still shows script blocks (not measured).
+  - [ ] In real sessions, people ask at least 3 times for something tier 1 cannot do.
+- Known weak points the phase must carry, not hide: WebRTC stopped only by a denylist, a looping block stalls its siblings (heartbeat not built), fake prompts inside the box.
+- Never: MDX, a proxy on the relay, an expression language.
 
 ## After v1
 
@@ -1227,6 +1256,7 @@ Each gets its own spec pass first.
 - A relay address setting, so anyone can run the Worker themselves.
 - The operator-runs-nothing transport, behind `pipe`.
 - Site and relay deploys in CI.
+- Live blocks: the "blocks" phase, then "scripts" if its gate passes (above).
 - Only on a real complaint: a PDF library, read-only tokens, a sealing helper for the agent path, co-typing.
 
 ## Log

@@ -1235,18 +1235,137 @@ No package has been checked yet, because nothing has been installed by this spec
   - status: by constraint
   - safety: `wrangler` (dev only): check waits on phase 4
 
-## Live blocks, in exploration
+## Live blocks, after v1
 
-- A second exploration is running: agent-authored scripts in sandboxed frames, agent-fed data blocks, self-refreshing declarative embeds that keep updating without the agent, and plain embeds.
-  MDX and lighter syntaxes are being compared.
-- Not in v1 until that report lands.
-  This section is a placeholder and decides nothing.
-- What v1 keeps open:
-  - The renderer takes a map from a fence's info string to a custom view.
-    v1 passes none, so a fenced block renders as code.
-  - The editor seam treats a fenced block as one opaque block.
-  - The stored form stays markdown with fences, so a live block is still text for the agent, the diff and the PDF.
-- What it would have to answer before it is scheduled: the content security policy, what a PDF shows for a live block, what "loads nothing from a third party" means then, and who may put a script in a document when anyone with the link can write.
+- Source: `research/web-lab/blocks/REPORT.md`, measured in headless Chromium only, median of 7 loads.
+  Firefox and Safari were not measured.
+- Every line below says measured, looked up or assumed.
+- Not in v1.
+  Nothing here helps "paste, comment, revise, PDF", and the v1 cut is closed.
+- Proposed, not decided: the owner's questions are open questions 12 to 18.
+
+### Syntax
+
+- A fenced code block, with the language as the block kind.
+  - The file stays plain markdown, and every other viewer and the terminal CLI show a code block (measured with the plugin off).
+  - No new dependency.
+  - Own code for all tiers: 172 lines, 3,137 bytes gzip over `markdown-it` (measured).
+  - The block is one token and carries the line of its opening fence, so a comment lands on the block (measured).
+  - A data push changes only body lines in a diff.
+- `id=<name>` after the kind names a block, `use=<name>` on a script block hands it that block's body.
+- Agents wrote it from a two-line instruction of 437 characters with no examples: 21 of 21 fence blocks valid, Claude Haiku, Claude Sonnet and the Codex CLI default (measured).
+  Small sample, one task, and the models are close relatives of the one that designed the syntax.
+- Rejected, with numbers:
+  - MDX: 142,866 bytes gzip of compiler over Preact, runs as the page (the attack fixture read storage, the URL and the DOM and sent them out, 1 request received), needs `unsafe-eval`, and fails on `<br>` or a stray brace (all measured).
+  - Directives (`:::name`): 21 of 21 valid too, 17 own lines or 517 bytes for `markdown-it-container` (measured), but other viewers show one mashed paragraph (measured) and every rich editor needs a new node, parser and serializer (assumed).
+  - Markdoc: 63,086 bytes (measured), its tags show as raw text elsewhere, it replaces `markdown-it`, agent accuracy not measured.
+  - Raw html with custom elements: needs raw html on and a sanitizer, DOMPurify 12,181 bytes (measured), against "no raw html"; other viewers drop the block silently.
+  - Front matter data sources: anchors and diffs point at the top of the file, and the renderer blanks front matter.
+  - Chart libraries: vega-embed with Vega and Vega-Lite 300,845 bytes, Chart.js 71,567, uPlot 23,356 (measured).
+  - QuickJS in WebAssembly: 14,491 bytes of glue plus a 231,386 byte wasm file (measured), no DOM.
+  - Also left out: an expression language, a reactive graph between blocks, a separate output store, a proxy on the relay.
+
+### Tier 0: link-upgrade embeds
+
+- A paragraph that holds only a link to an allowed host becomes a card: a button "Load from youtube-nocookie.com" and the link.
+- Nothing is contacted until the click.
+- Hosts in the lab: YouTube, rewritten to `youtube-nocookie.com/embed/<id>`, and Vimeo, `player.vimeo.com/video/<id>?dnt=1`.
+- Tweets and maps have no script-free embed, so they stay links.
+- In other viewers it is a link, which is the right fallback.
+- It prints as its link.
+
+### Tier 1: `chart` and `live`
+
+- `chart bar` or `chart line`: CSV body, first row headers, first column labels, an SVG out.
+  No code, no network.
+  20 charts mount in 0.6 ms (measured).
+- `live`: body lines `url:`, `every:` (seconds, floor 10), `pick:` (dotted path into the JSON), `show:` (text with `{value}`).
+  - The page refetches it with the agent gone (measured, no agent in the lab).
+  - No expressions, and the URL is never built from document data.
+  - No cookies, no referrer (as written in the lab).
+  - Errors, measured: no CORS or offline gives one line "no answer", since `fetch` cannot tell them apart; a 503 says so; a wrong `pick` keeps the last good value, dimmed, with its time.
+  - Reach: 11 of 16 hand-picked public endpoints allow any page (measured with `curl`, 2026-11-15).
+    JSON APIs built for developers mostly work, feeds and ordinary sites mostly do not.
+  - What it cannot do: anything without CORS or with a secret key.
+    For those the agent fetches and pushes.
+  - The default interval should be 60 seconds or more (assumed from rate limits recalled from memory).
+- Agent-fed: any block with an `id`.
+  The agent replaces the body, the body is the last value, so versions, offline, print and the bundle need nothing new.
+- Stored: the source only.
+  For `live`, the last value and its time would sit in the session record, keyed by URL and `pick`, and travel in the bundle.
+- Print: a chart as vector SVG (assumed, no PDF was made), `live` as its last value and "as of" time (measured under print media emulation).
+
+### Tier 2: sealed `html live` frames
+
+- An HTML snippet with inline script, run in a frame with no network.
+  `html` keeps highlighting in other viewers, `live` is the switch.
+- A script sees one string, `data`, the body of the block named by `use`, and nothing else of the document.
+- The page rebuilds the frame when that data changes, so the block's own state resets.
+- Frame to page: `{h}` for height, clamped to 20 to 800 px, and `{err}`; every other message shape is ignored (a forged message changed nothing, measured).
+- Cost: 20 script blocks ready in 92.1 ms, about 4 ms a frame (measured); memory per frame not measured.
+
+Security setup, all five parts needed (measured in Chromium):
+
+- `sandbox="allow-scripts"`, never `allow-same-origin`.
+  The parent document, URL, storage, cookies and IndexedDB all throw.
+- A policy inside the frame: `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:`.
+  Without it 6 of 6 network routes reached the other origin, with it 0 of 6.
+- The frame loads from `/frame.html` with the policy as a header, and the code is posted in.
+  A `srcdoc` frame inherits the app's strict policy, so its scripts never run.
+- The app page gets `frame-src 'self'` plus the embed hosts.
+  Without it a frame sent data out by navigating itself and by a meta refresh (1 request each), with it 0.
+- The prelude deletes `RTCPeerConnection`.
+
+Known weak points, stated plainly:
+
+- WebRTC is stopped only by a denylist.
+  It ignored the frame policy and the `webrtc 'block'` directive: 3 STUN packets reached the other host, 0 after the deletion (measured).
+  This is the weakest link in the design.
+- A looping block stalls its siblings: a ticker sent 2 messages in 2 seconds instead of about 20 (measured).
+  Once a hung frame process outlived its tab and stalled later loads (seen once).
+  The heartbeat that would remove a quiet frame is not built.
+- A script can draw a fake prompt inside its own box.
+  Mitigation: an outline and label the script cannot remove.
+- A `live` URL is an exfiltration path.
+  A tricked agent could write the document's contents into the URL.
+  Mitigation: consent shows the whole URL, per origin.
+- `live` needs `connect-src` to allow any https host, which weakens the page's own policy.
+  The alternative, a fetch inside a second sealed frame, is not built.
+- Not measured: Firefox, Safari, DNS prefetch as a leak, `/frame.html` offline through the service worker, printing a frame, phones.
+- Rejected isolation: a Web Worker (it opened the session database and fetched the other origin, measured), a second origin (not needed, the sandbox is already opaque), ShadowRealm (not shipped, assumed).
+
+### Trust, proposed
+
+- Charts ask nothing.
+- `live`, once per origin per document: "This document loads data from api.frankfurter.dev every 5 minutes. That site will see your IP address.", the full URL shown, Allow or Not now.
+- Scripts, once per document: "This document has 2 script blocks. They run sealed: they cannot read the document or use the network. Run them, or show the code."
+- An agent version that adds or changes a script or a source is marked in the picker, and the changed block stays paused until the person runs it.
+- A pasted document gets the same questions, so nothing runs or fetches on paste.
+- The lab does not build the consent step.
+
+### Agent contract, proposed
+
+- Nothing new is required: `PUT /doc` with a changed fence body feeds a block.
+- Proposed sixth call: `PUT /blocks/<id>`, the body is the new block body as text.
+  The tab answers with the version number, 404 for an unknown id.
+- Proposed rule: pushes to the same block by the same agent inside 60 seconds amend the tip.
+  This changes "an agent rewrite always makes a version" in Versions, and is not adopted.
+- The relay's 120 calls a minute and 1 MB a body bound a block to two updates a second.
+- `agent.txt` would grow by the two-line instruction.
+- Later, optional: `GET /blocks` and a `block` event for script errors.
+
+### What changes elsewhere, if it is built
+
+- The content security policy: `frame-src`, and `connect-src` for `live`.
+  "The page loads nothing from a third party" becomes "nothing without a click".
+- Editor: the whole info string must round trip (`chart bar id=sales`, not only `chart`).
+  - CodeMirror live preview: the text is the document, so there is no risk (assumed by the blocks lab, consistent with 0 changed lines measured by the stack lab).
+  - Milkdown: the blocks lab assumed the info string survives; the stack lab measured that the tuned kit loses fence meta until an attribute is added.
+    The measurement wins.
+  - The test is one byte-identical save of `research/web-lab/blocks/fix/fixture.md`, and it joins phase 2's acceptance now.
+- `render`: the `views` map keys on the first word of the info string and passes only the body and the line.
+  A view will need the rest of the info string, and tier 0 needs its own rule since `linkify` is off.
+- What v1 keeps open, unchanged: the `views` map, the fenced block as one opaque block in the editor seam, markdown as the stored form.
 
 ## Review round
 
@@ -1329,6 +1448,26 @@ Out, on purpose:
 11. Which size budget?
    Suggested: first load at most 40 kB, editor chunk at most 120 kB (CodeMirror) or 150 kB (Milkdown).
    Default: the suggested numbers, until the owner sets others.
+12. Live blocks: build tier 0 and tier 1 as one phase after v1?
+   Undecided.
+   Measured: 3.1 kB, 0.6 ms for 20 charts, 21 of 21 agent blocks valid.
+13. Live blocks: sealed scripts (tier 2) at all?
+   Undecided.
+   Gated on 0 requests and 0 packets in three browsers, with WebRTC stopped only by a denylist.
+14. Live blocks: add `PUT /blocks/<id>`, and let pushes inside 60 seconds amend the tip?
+   Undecided.
+   The second changes "an agent rewrite always makes a version".
+15. Live blocks: for `live`, widen the page's `connect-src` to any https host, or fetch inside a second sealed frame (not built)?
+   Undecided.
+16. Remote images: the same consent as `live`, per origin with the host shown, in place of one "Load images" per document?
+   Undecided.
+   This touches phase 1 as built.
+17. Live blocks: which embed hosts, and is `frame-src` for them acceptable?
+   Undecided.
+   The lab used YouTube (no-cookie) and Vimeo.
+18. Live blocks: the consent wording, and does a block changed by the agent stay paused until the person runs it?
+   Undecided.
+   Anyone with the room link can write a script or a source into the document.
 
 ## Evidence for the wait loop
 
