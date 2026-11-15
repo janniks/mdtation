@@ -329,7 +329,7 @@ One document at a time, one record.
 
 | what | where | shape |
 |---|---|---|
-| the session | IndexedDB, one record | `{ name, text, file, versions, head, events, seq, seen, secret }` |
+| the session | IndexedDB, one record | `{ v, name, text, file, versions, head, events, seq, seen, secret }` |
 | view prefs | `localStorage`, guarded | small json |
 
 - The job of storage is to survive a reload or a crashed tab, nothing more.
@@ -466,9 +466,9 @@ type Link =
   `serve.ts` answers them, and only tells the machine when a wait opens or closes.
 - Illegal states are out by shape: there are no waits unless live, no retry count unless dialing or backing off.
 
-### Versions (inside `web/src/apply.ts`)
+### Versions (`web/src/versions.ts`)
 
-State is `{ versions, head }`, the tip is the last entry.
+State is `{ versions, head }`, the tip is the last entry, and `head` is a version's number, not an index.
 Every event carries `now` and `by`, passed in.
 
 | event | guard | effect |
@@ -497,8 +497,9 @@ const page = atom<Page>({ at: "empty" });       // empty, view, edit, peek n
 const link = machine<Link, Event, Command>({ at: "off" }, step, run);
 ```
 
-- Every change, from the UI or from the relay, is one op through `apply(doc, op, now, id)` in `web/src/apply.ts`.
-  It returns the next doc, the events and the answer, and the tab saves them.
+- Every change, from the UI or from the relay, is one op through `apply(doc, op, ctx)` in `web/src/apply.ts`, where `ctx` carries the time, the author and the id maker.
+  It returns the next doc and the events, and the tab saves them.
+- The exact types and signatures are in the plan under Seams.
 - So a comment made by click and one made by the agent take the same path.
 - `web/src/serve.ts` is the only code that knows about requests: it maps a call to an op and an answer to a status and body.
 - An atom only when state crosses components, else `useState`.
@@ -675,16 +676,24 @@ Per area:
 | `apply` | already a pure function, nothing to gain | no |
 | relay client (dial, retry, backoff, timeouts) | `Schedule` and `Stream` fit well | no for now: the connection table above is about 60 lines and tested without a clock |
 | Worker | a forwarder of about 100 lines | no |
-| parsing requests and the stored record | Effect Schema | no: seven calls with text bodies and one record, hand checks in `web/src/parse.ts` |
+| parsing requests and the stored record | Effect Schema | hand checks in `web/src/parse.ts` for now, measured against three libraries in spike 3 |
 | errors | typed failures | no: see Practices |
 
-- Cost that decides it: the `effect` package is 267 kB gzip whole (4.1.4).
-  Tree-shaken use is smaller but unmeasured, and the whole first load is budgeted at 60 kB.
-  Spike 3 in the plan measures it.
+- The `effect` package is 267 kB gzip whole (4.1.4).
+  That is the wrong measure: nobody ships the whole package, and the tree-shaken cost is unmeasured.
+  Spike 3 in the plan records two figures against the 60 kB first load: Schema alone on our shapes, and the relay client written with Effect.
+  Until then "no" is a default, not a finding.
+- Spike code lives in `research/spikes/`, which is git-ignored, and each spike's figures are kept in `.github/specs/web/spike-<n>.md`.
 - It runs on Workers and next to Preact as far as I know, that is not the obstacle.
-- Schema libraries, whole package gzip: Zod 4.6.7 88.9 kB, ArkType 2.2.9 46.8 kB, Valibot 1.5.0 14.7 kB (tree-shakes to a small part of that), hand checks 0.
-- What would change this: the relay grows real services, or the parsed shapes pass about ten.
-  Then Valibot at the boundaries first, Effect only with a server.
+- Schema libraries, whole package gzip: Zod 4.6.7 88.9 kB, ArkType 2.2.9 46.8 kB, Valibot 1.5.0 14.7 kB, hand checks 0.
+  These are the wrong measure too: a tree-shaken build ships a part of each, and Zod 4 has a tree-shakable entry, `zod/mini` (verified: `./mini` is in the exports of `zod` 4.6.7 on the npm registry).
+- No fallback is chosen before the spike.
+  Spike 3 builds the same shapes four ways: hand checks, Valibot, `zod/mini`, Effect Schema.
+  It records built gzip over the baseline bundle, lines of code, and the error text for a bad agent request.
+- Tie-break is the owner's existing use: zod in three repos, Effect on the server side of one, Valibot in none.
+  Within about 3 kB of the smallest library, zod wins.
+- Hand checks stay only if no library saves a third of the lines or gives clearly better errors.
+- What would change this later: the relay grows real services, or the parsed shapes pass about ten.
 
 ## Practices
 
@@ -712,25 +721,27 @@ Per area:
 
 Every fork, the number or experiment that decides it, and where it stands.
 Looked up means a registry or size API, measured means run here, spike means the plan's phase 0.
+Safety is the socket.dev check the plan requires before a package is added: scores and alerts go in this column, with the version and date.
+No package has been checked yet, because nothing has been installed by this spec.
 
-| fork | choice | decided by | status |
-|---|---|---|---|
-| UI library | Preact 11.2.0, 5.0 kB | size, and that Jotai works under `preact/compat` | size looked up, compat waits on spike 1 |
-| state | Jotai 3.0.2, 3.3 kB | owner's habit, size | looked up |
-| machines | reducers plus two helpers | lines and size against XState 14.5 kB, Robot 1.3 kB | sizes looked up, clarity waits on spike 2 |
-| Effect | no | 267 kB whole against a 60 kB budget | looked up, tree-shaken size waits on spike 3 |
-| schema | hand checks | lines against Valibot 14.7 kB, Zod 88.9 kB | sizes looked up, lines wait on spike 3 |
-| renderer | `markdown-it`, 41 kB | source lines on block tokens, `marked` (15 kB) has none | looked up |
-| source editor | CodeMirror 6, lazy | trimmed chunk size against 130 kB | whole package 119 kB looked up, trimmed waits on spike 1 |
-| borrowed core | import six modules | 646 lines, no node imports | measured (`wc -l`, grep) |
-| storage | one IndexedDB record | 50 versions of a 200 kB text are 10.3 MB, over the 5 MB of `localStorage` | size measured (node script), browser write time waits on spike 6 |
-| version keep | 50 unnamed | the same 10.3 MB and its write time | waits on spike 6 |
-| PDF | print CSS | page quality on three browsers, against jsPDF 130 kB, html2pdf 264 kB, paged.js 93 kB | sizes looked up, quality waits on spike 5 |
-| agent wait | long poll, 90 s | 26 runs under a 100 s timeout worked in one transcript | measured once, Cloudflare side waits on spike 4 |
-| prompt | one line plus fetched text | how often agents start and keep the loop | waits on spike 7 |
-| foreground or background wait | both offered | which keeps an agent answering longer | waits on spike 7 |
-| API shape | plain HTTP | curl line length and the rewrite call against Connect | compared on paper |
-| relay | forward only, plain | nothing installed on the agent side | by constraint |
+| fork | choice | decided by | status | safety |
+|---|---|---|---|---|
+| UI library | Preact 11.2.0, 5.0 kB | size, and that Jotai works under `preact/compat` | size looked up, compat waits on spike 1 | `preact`, `@preact/preset-vite`, `vite`: check waits on phase 1's install |
+| state | Jotai 3.0.2, 3.3 kB | owner's habit, size | looked up | `jotai`: check waits on phase 1's install |
+| machines | reducers plus two helpers | lines and size against XState 14.5 kB, Robot 1.3 kB | sizes looked up, clarity waits on spike 2 | none added; `xstate` checked only if spike 2 picks it |
+| Effect | no, as a default | tree-shaken gzip of Schema alone and of the relay client with Effect, against a 60 kB budget (the 267 kB is the whole package, not the measure) | waits on spike 3 | none added; `effect` checked in spike 3 |
+| schema | hand checks, no fallback chosen | built gzip, lines and error text for hand checks, Valibot, `zod/mini`, Effect Schema; zod wins within about 3 kB | waits on spike 3, whole-package sizes looked up but not the measure | none added; `valibot`, `zod` checked in spike 3 |
+| renderer | `markdown-it`, 41 kB | source lines on block tokens, `marked` (15 kB) has none | looked up | `markdown-it`: check waits on phase 1's install |
+| source editor | CodeMirror 6, lazy | trimmed chunk size against 130 kB | whole package 119 kB looked up, trimmed waits on spike 1 | `@codemirror/*`, `@lezer/markdown`: check waits on spike 1 |
+| borrowed core | import six modules | 646 lines, no node imports | measured (`wc -l`, grep) | no package |
+| storage | one IndexedDB record | 50 versions of a 200 kB text are 10.3 MB, over the 5 MB of `localStorage` | size measured (node script), browser write time waits on spike 6 | no package |
+| version keep | 50 unnamed | the same 10.3 MB and its write time | waits on spike 6 | no package |
+| PDF | print CSS | page quality on three browsers, against jsPDF 130 kB, html2pdf 264 kB, paged.js 93 kB | sizes looked up, quality waits on spike 5 | none added |
+| agent wait | long poll, 90 s | 26 runs under a 100 s timeout worked in one transcript | measured once, Cloudflare side waits on spike 4 | no package |
+| prompt | one line plus fetched text | how often agents start and keep the loop | waits on spike 7 | no package |
+| foreground or background wait | both offered | which keeps an agent answering longer | waits on spike 7 | no package |
+| API shape | plain HTTP | curl line length and the rewrite call against Connect | compared on paper | no package |
+| relay | forward only, plain | nothing installed on the agent side | by constraint | `wrangler` (dev only): check waits on phase 4 |
 
 ## v1 cut
 
