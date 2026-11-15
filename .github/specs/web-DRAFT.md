@@ -391,32 +391,101 @@ One abstraction.
 - Recommendation: print CSS for v1, done carefully.
   Revisit only if the dialog step is what people complain about.
 
-## State model
+## State machines
 
-Reducers over discriminated unions, one pure file each with its test beside it.
-No XState.
+Decision: reducers over discriminated unions, plus two small helpers.
+No XState, no Effect.
+
+Where a machine earns its place:
+
+- Connection: yes, it has real async (dial, prove, backoff, held waits).
+- Versions: yes, the rules are easy to get wrong, but it needs no timer.
+  The burst rule compares two times, and the time is passed in.
+- Page surface: a four-value union, no events worth a reducer.
+- Thread: no machine.
+  It is data (the comments) plus one open flag and a draft string in `useState`.
+
+The helpers, in `web/src/machine.ts`:
 
 ```ts
-// link.ts: the socket to the relay
-type Link =
-  | { at: "off" }               // never connected, the default
-  | { at: "opening" }
-  | { at: "live"; agents: string[] }
-  | { at: "retry"; tries: number };
+// A step is pure: state and event in, next state and commands out.
+type Step<S, E, C> = (state: S, event: E) => [S, C[]];
 
-// thread.ts: one thread in the margin
-type Thread =
-  | { at: "shut" }
-  | { at: "open" }
-  | { at: "draft"; text: string };
+// Wire a step to Jotai: the write atom runs the step, stores the state, hands commands to `run`.
+function machine<S, E, C>(start: S, step: Step<S, E, C>, run: (cmd: C, send: (e: E) => void) => void) {
+  const base = atom(start);
+  const self = atom(
+    (get) => get(base),
+    (get, set, event: E) => {
+      const [next, cmds] = step(get(base), event);
+      set(base, next);
+      for (const c of cmds) run(c, (e) => set(self, e));
+    },
+  );
+  return self;
+}
 
-// page.ts: the surface
-type Page =
-  | { at: "empty" }             // paste or drop
-  | { at: "view" }
-  | { at: "edit" }
-  | { at: "peek"; n: number };  // an old version, read only
+// Exhaustive switch guard.
+function never(x: never): never {
+  throw new Error(`unhandled ${JSON.stringify(x)}`);
+}
 ```
+
+- Commands are data (`{ do: "dial" }`, `{ do: "timer", ms }`), the same shape as the `Effect` union in `amoled-buddy/packages/content-schema/src/runtime/reducer.ts`.
+- So a test feeds events and reads states and commands, with no socket, no clock and no component.
+- `run` is the only place that touches a socket or a timer.
+
+### Connection (`web/src/link.ts`)
+
+```ts
+type Link =
+  | { at: "off" }
+  | { at: "dialing"; tries: number }
+  | { at: "proving"; tries: number }          // socket open, secret sent
+  | { at: "live"; waits: string[] }            // ids of held wait calls, "agent listening" when not empty
+  | { at: "backoff"; tries: number }
+  | { at: "dead"; why: "refused" | "replaced" };
+```
+
+| state | event | next | commands |
+|---|---|---|---|
+| off | connect | dialing 0 | dial |
+| dialing | opened | proving | prove |
+| dialing, proving | closed | backoff tries+1 | timer (1 s doubled per try, cap 30 s, jitter passed in) |
+| proving | proved | live, no waits | none |
+| proving | refused | dead refused | hang up |
+| live | wait id | live, id added | none |
+| live | answered id | live, id removed | none |
+| live | closed | backoff 1 | timer |
+| backoff | tick | dialing | dial |
+| live | replaced | dead replaced | hang up |
+| any | disconnect | off | hang up |
+| any | renew | dialing 0 | hang up, new secret, dial |
+
+- Requests are not in this machine.
+  `serve.ts` answers them, and only tells the machine when a wait opens or closes.
+- Illegal states are out by shape: there are no waits unless live, no retry count unless dialing or backing off.
+
+### Versions (inside `web/src/apply.ts`)
+
+State is `{ versions, head }`, the tip is the last entry.
+Every event carries `now` and `by`, passed in.
+
+| event | guard | effect |
+|---|---|---|
+| edit | head is tip, tip unnamed, same author, `now - tip.at < 60 s` | amend the tip |
+| edit | otherwise | append, head to tip |
+| put (agent) | always | append, head to tip |
+| check name | always | name the head version |
+| undo | head above the first | head down one |
+| redo | head below the tip | head up one |
+| restore n | always | append a copy of n with `from`, head to tip |
+| after any append | more than 50 unnamed | drop the oldest unnamed that is not the head |
+
+- No timer and no state beyond the list and `head`.
+- After every event the comments are rebased onto the text at `head`.
+
+### Atoms
 
 ```ts
 const doc = atom<Doc | null>(null);              // the session record, the one truth
@@ -424,17 +493,31 @@ const text = atom((get) => parseDocument(get(doc)?.text ?? ""));
 const store = atom((get) => CommentStore.fromJSON(get(doc)?.file ?? []).rebase(get(text)));
 const rows = atom((get) => byLine(get(store).live(), get(store), get(text)));
 const versions = atom((get) => get(doc)?.versions ?? []);
-const page = atom<Page>({ at: "empty" });
-const link = atom<Link>({ at: "off" });
-const thread = keyed<Thread>({ at: "shut" });    // one per thread id
+const page = atom<Page>({ at: "empty" });       // empty, view, edit, peek n
+const link = machine<Link, Event, Command>({ at: "off" }, step, run);
 ```
 
-- Every change, from the UI or from the relay, is one op through `apply(doc, op)` in `web/src/apply.ts`.
-  It returns the next doc, the events and the answer, and the tab saves them in one transaction.
+- Every change, from the UI or from the relay, is one op through `apply(doc, op, now, id)` in `web/src/apply.ts`.
+  It returns the next doc, the events and the answer, and the tab saves them.
 - So a comment made by click and one made by the agent take the same path.
 - `web/src/serve.ts` is the only code that knows about requests: it maps a call to an op and an answer to a status and body.
 - An atom only when state crosses components, else `useState`.
 - A second tab takes no lock (`navigator.locks`) and says "already open in another tab".
+
+Compared:
+
+| option | gzip, whole package | verdict |
+|---|---|---|
+| reducers plus `machine` and `never` | 0, about 20 lines | chosen: pure, the owner's habit, sits in Jotai |
+| `atomWithReducer` (Jotai) | 0 extra | fine for state, has no place for commands |
+| Robot 1.4.0 | 1.3 kB | small, but guards and async are its own vocabulary |
+| `@xstate/store` 4.3.0 | 4.1 kB | a second store beside Jotai |
+| XState 5.33.4, with `jotai-xstate` 0.8 kB | 14.5 kB | charts and actors, more than two machines need |
+| Zag | per component | built for widgets, not for a connection |
+| Effect machine and actor pieces | needs Effect | see below |
+
+- What would change this: a third machine with timers, or a machine nobody can follow from its table.
+  Then XState for that one machine.
 
 ## Relay
 
@@ -543,6 +626,7 @@ Bound to the owner's recent repos:
 - One `styles.css` with `light-dark()` tokens, as `changeview-site/src/styles.css` lines 1 to 62, plus `print.css`.
 - Jotai, with a small keyed map in place of `atomFamily`, as `portallist-new/apps/web/src/state/keyed-atoms.ts`.
 - Pure module with its test beside it, as `changeview/packages/shell/src/theme.ts` and `theme.test.ts`.
+- Steps that return commands as data, as `amoled-buddy/packages/content-schema/src/runtime/reducer.ts`.
 - Guarded, namespaced `localStorage`, as the same `theme.ts`.
 - Download by object URL, as `changeview/apps/try/src/main.ts` lines 149 to 155.
 - `vitest` in `web/` and `relay/`.
@@ -571,6 +655,82 @@ Pure, read in code, imported as is:
 Not used: everything that imports node (`store.ts`, `watch.ts`, `prefs.ts`, `config.ts`, `theme.ts`, `verbs.ts`) and everything for the terminal.
 
 New code lives in `web/src` and `relay/src` only.
+
+## Effect, considered
+
+Decision: not in v1, in the tab or in the Worker.
+
+The owner's habit, counted in the sibling repos:
+
+- `portallist-new` uses Effect in about 265 files, almost all on the server side (`apps/server` 90, `packages/sim` 98, `packages/bots` 35, `packages/db` 24) and in 4 files of `apps/web`.
+- No `errore`, `neverthrow`, XState or Robot in any package.json.
+- `zod` in `miso`, `lamp-press` and one lab file of `changeview-site`.
+- `changeview` and `changeview-site`, the Preact repos, use none of them and throw.
+- So: Effect where there is a server with layers of services, plain TypeScript in the small front ends.
+
+Per area:
+
+| area | with Effect | verdict |
+|---|---|---|
+| `apply` | already a pure function, nothing to gain | no |
+| relay client (dial, retry, backoff, timeouts) | `Schedule` and `Stream` fit well | no for now: the connection table above is about 60 lines and tested without a clock |
+| Worker | a forwarder of about 100 lines | no |
+| parsing requests and the stored record | Effect Schema | no: seven calls with text bodies and one record, hand checks in `web/src/parse.ts` |
+| errors | typed failures | no: see Practices |
+
+- Cost that decides it: the `effect` package is 267 kB gzip whole (4.1.4).
+  Tree-shaken use is smaller but unmeasured, and the whole first load is budgeted at 60 kB.
+  Spike 3 in the plan measures it.
+- It runs on Workers and next to Preact as far as I know, that is not the obstacle.
+- Schema libraries, whole package gzip: Zod 4.6.7 88.9 kB, ArkType 2.2.9 46.8 kB, Valibot 1.5.0 14.7 kB (tree-shakes to a small part of that), hand checks 0.
+- What would change this: the relay grows real services, or the parsed shapes pass about ten.
+  Then Valibot at the boundaries first, Effect only with a server.
+
+## Practices
+
+- Pure core, effects at the edge: `apply` and every step are pure, as `src/core` already is.
+  `db.ts`, `pipe.ts` and `run` are the only code with side effects.
+- Ops in, events out: every change is an op, every op appends events, views derive from the record.
+- Parse at the two trust edges: agent requests in `serve.ts`, and the stored record and imported bundles in `parse.ts`.
+  Past them, types are trusted.
+- Exhaustive `switch` ending in `never(x)`.
+  No boolean pairs for what is one state.
+- Time and ids are passed in (`now`, `id`), so versions, cursors and backoff are tested without waiting.
+- Tests: table tests for `apply` and each step, golden tests for `rebase` across versions, a property test that the wait cursor never loses or repeats an event, a fake pipe for `serve.ts`, one browser test for print.
+- Errors: throw inside, catch at the edge, as the Preact sibling repos do.
+  A request error becomes a status and one plain line.
+  A UI error becomes a toast and leaves the document as it was.
+  No error ever replaces the page.
+- Logging: `console` in development only, nothing sent anywhere.
+- Keys as in the TUI where they make sense: `j` `k` move, `c` comment, `e` edit, `[` `]` previous and next comment, `/` palette, `?` help.
+  Everything reachable by keyboard, visible focus, labels on icon buttons.
+- Budgets: first load at most 60 kB gzip of script, the editor chunk loaded on demand at most 130 kB, a 200 kB document renders in under 300 ms, an op applies in under 16 ms.
+- Rendered text is an injection path: `markdown-it` with `html: false`, link schemes limited to `http`, `https` and `mailto`, plus the content security policy.
+  A fixture of known attacks is a test.
+
+## Decided by
+
+Every fork, the number or experiment that decides it, and where it stands.
+Looked up means a registry or size API, measured means run here, spike means the plan's phase 0.
+
+| fork | choice | decided by | status |
+|---|---|---|---|
+| UI library | Preact 11.2.0, 5.0 kB | size, and that Jotai works under `preact/compat` | size looked up, compat waits on spike 1 |
+| state | Jotai 3.0.2, 3.3 kB | owner's habit, size | looked up |
+| machines | reducers plus two helpers | lines and size against XState 14.5 kB, Robot 1.3 kB | sizes looked up, clarity waits on spike 2 |
+| Effect | no | 267 kB whole against a 60 kB budget | looked up, tree-shaken size waits on spike 3 |
+| schema | hand checks | lines against Valibot 14.7 kB, Zod 88.9 kB | sizes looked up, lines wait on spike 3 |
+| renderer | `markdown-it`, 41 kB | source lines on block tokens, `marked` (15 kB) has none | looked up |
+| source editor | CodeMirror 6, lazy | trimmed chunk size against 130 kB | whole package 119 kB looked up, trimmed waits on spike 1 |
+| borrowed core | import six modules | 646 lines, no node imports | measured (`wc -l`, grep) |
+| storage | one IndexedDB record | 50 versions of a 200 kB text are 10.3 MB, over the 5 MB of `localStorage` | size measured (node script), browser write time waits on spike 6 |
+| version keep | 50 unnamed | the same 10.3 MB and its write time | waits on spike 6 |
+| PDF | print CSS | page quality on three browsers, against jsPDF 130 kB, html2pdf 264 kB, paged.js 93 kB | sizes looked up, quality waits on spike 5 |
+| agent wait | long poll, 90 s | 26 runs under a 100 s timeout worked in one transcript | measured once, Cloudflare side waits on spike 4 |
+| prompt | one line plus fetched text | how often agents start and keep the loop | waits on spike 7 |
+| foreground or background wait | both offered | which keeps an agent answering longer | waits on spike 7 |
+| API shape | plain HTTP | curl line length and the rewrite call against Connect | compared on paper |
+| relay | forward only, plain | nothing installed on the agent side | by constraint |
 
 ## v1 cut
 
@@ -637,6 +797,8 @@ Checked on the web for Connect, 2026-11-15: the unary POST and GET forms, the st
 From memory: that the generic Connect handlers can run on a Worker.
 
 Checked on the web in the first round, 2026-11-15: Chrome's local network permission covers loopback, WebKit bug 171934 is open, bundle sizes, Durable Objects free tier numbers.
+
+Measured or looked up for this round, 2026-11-15: package sizes from the Bundlephobia API (`effect`, `xstate`, `@xstate/store`, `robot3`, `jotai-xstate`, `zod`, `valibot`, `arktype`, `jotai`, `preact`, `dompurify`), library use in the sibling repos by grep, 646 lines of borrowed core by `wc -l`, and a node script that built a session record with 50 versions of a 200 kB text (10.3 MB as json, 18.5 ms to stringify, 3.8 ms to clone, Node 24).
 
 Assumed, not tested:
 

@@ -13,12 +13,23 @@ Question 3 shapes phase 1, question 4 phase 2, questions 1 and 2 phases 4 and 5.
 - `web/` and `relay/` are private packages with their own lockfiles, like `site/`.
 - Layout as `changeview-site/src`: PascalCase components, lowercase single-word modules, tests beside the source.
 - Single-word names, one sentence per line in docs, no migration code.
+- Decide by numbers.
+  At a fork, measure both sides (size, lines, time, a trial count) and write the figure into the spec's "Decided by" table, or record the assumption in `.github/UNSURE.md`.
+- Pure core, effects at the edge: `apply` and every step are pure and take `now` and `id` as arguments.
+  Only `db.ts`, `pipe.ts` and a machine's `run` touch the outside.
+- Parse at the two trust edges (agent requests, the stored record and bundles), trust types past them.
+- Every `switch` over a union ends in `never(x)`.
+- Throw inside, catch at the edge: a status and one line for the agent, a toast for the person, the document untouched.
+- Stay inside the budgets: 60 kB gzip first load, 130 kB for the editor chunk.
+  Each phase records the built sizes in its log row.
+- No Effect, XState, schema library or Connect unless a spike's number says so.
 - Root checks stay green: `npm run lint`, `fmt:check`, `typecheck`, `test`, `build`.
 - In `web/` and `relay/`: `npm run typecheck`, `npm test`, `npm run build`.
 
 ## Order
 
 ```
+0 (beside 1 and 4, its results gate the phase named in each spike)
 1 ─┬─ 2 ─┬─ 5
    ├─ 3 ─┤
    └─────┴─ 6
@@ -33,6 +44,62 @@ Question 3 shapes phase 1, question 4 phase 2, questions 1 and 2 phases 4 and 5.
 - Phase 6 needs 2 and 3, and runs beside 4 and 5.
 - v1 is phases 1 to 6.
 
+## Phase 0: spikes
+
+Small experiments in a throwaway folder outside the repo, half a day each at most.
+Each ends with a number in the spec's "Decided by" table and a row in the log here.
+Nothing from a spike is committed except those two lines.
+Spikes 1, 5 and 6 gate phase 1 and 2, spikes 2 and 3 gate phase 5, spike 4 gates phase 4, spike 7 gates the prompt text in phase 5.
+
+1. Stack and size.
+   - Build: Preact, Jotai through `preact/compat`, `markdown-it`, one atom, `test/tour.md` rendered.
+     Then add a trimmed CodeMirror as a lazy chunk.
+   - Pass: Jotai works with no patch, first load at most 60 kB gzip, editor chunk at most 130 kB.
+   - Feeds: UI library, source editor.
+   - If it fails: React for the compat problem, a textarea for the editor size.
+2. Connection machine, built twice.
+   - Build: the table in the spec as a reducer with `machine`, and as XState 5.
+     The same ten test cases for both.
+   - Record: gzip added, lines of code, lines of test, and whether backoff is tested without real time.
+   - Pass for reducers: no more than 1.5 times the lines of the XState version, and every case tested without a timer.
+   - Feeds: machines.
+   - If it fails: XState for the connection only.
+3. Parsing and the relay client, built twice.
+   - Build: the request and record parsers by hand and with Valibot.
+     The relay client (dial, prove, backoff, held waits) plain and with Effect.
+   - Record: gzip added after tree shaking, lines, and how a bad input reads in the error.
+   - Pass for plain: Valibot or Effect saves less than a third of the lines, or costs more than 5 kB (Valibot) or 20 kB (Effect).
+   - Feeds: schema, Effect.
+   - If it fails: adopt the one that won, in that module only.
+4. Relay limits.
+   - Build: a twenty line Worker with a Durable Object, deployed to a free account.
+   - Measure: is a `GET` held for 100 seconds answered, over ten tries.
+     Billed duration for one hour of a held wait.
+     Does the object hibernate with only the host socket open, and wake on a request.
+   - Pass: ten of ten held, and a day of free duration covers at least 20 hours of waiting.
+   - Feeds: agent wait, relay cost.
+   - If it fails: a shorter poll (25 seconds), and the cost limit written into the spec before phase 4.
+5. Print quality.
+   - Build: one print stylesheet and a fixture with long tables, long code, nested lists, images and headings near page ends.
+   - Measure, in Chrome, Safari and Firefox: headings stranded at a page end, split code blocks and tables that would fit, app chrome on the page, the suggested filename, the browser's header and footer.
+   - Pass: none stranded, none split, no chrome, the right filename in at least Chrome and Safari.
+   - Feeds: PDF.
+   - If it fails: note which browser, and price a PDF library for that case only.
+6. Storage.
+   - Build: one IndexedDB record with 50 versions of a 200 kB text (10.3 MB as json, measured), written whole.
+   - Measure: write and read time in Chrome, Safari and Firefox, and typing while a write runs.
+   - Pass: a write under 100 ms and no dropped keystroke.
+   - Feeds: storage, version keep.
+   - If it fails: versions as their own records, or keep 20.
+7. Agents and the prompt.
+   - Build: a fake relay on localhost that scripts comments and silences, and logs every call.
+   - Run: the one-line prompt in at least two harnesses (Claude Code, Codex CLI), ten trials each.
+   - Record: how often the agent starts the loop, follows `next`, is still looping after ten silent waits, and misses an event sent while it was replying.
+     The same with the background loop, and how long each form keeps answering.
+   - Pass: starts 9 of 10, follows `next` 9 of 10, survives ten silences 8 of 10, misses none.
+   - Feeds: prompt, foreground or background, cursor by ack.
+   - If it fails: move the cursor when the answer is sent, and put the failing instruction into the prompt line itself.
+
 ## Phase 1: paste, read, PDF
 
 A static page that turns pasted markdown into a clean document and a good PDF, and keeps it offline.
@@ -45,11 +112,10 @@ Files:
 - `web/src/render.ts`: `markdown-it`, `data-line` from `token.map`, no raw HTML.
 - `web/src/db.ts`: one IndexedDB record for the session, `load` and `save`.
 - `web/src/atoms.ts`: `doc`, `text`, `page`.
-- `web/src/page.ts`: the page reducer.
 - `web/src/styles.css`, `web/src/print.css`.
 - `web/src/save.ts`: download by object URL.
 - `web/public/sw.js`.
-- Tests: `render.test.ts`, `db.test.ts`, `page.test.ts`.
+- Tests: `render.test.ts`, `db.test.ts`.
 
 Accept:
 
@@ -62,7 +128,9 @@ Accept:
 - [ ] No heading is the last line of a page, and code blocks and tables that fit are not split.
 - [ ] The suggested filename is the document's name.
 - [ ] Download markdown gives back the pasted bytes.
-- [ ] A `<script>` or a `javascript:` link in the markdown does nothing.
+- [ ] A fixture of known injection attempts renders as text: `<script>`, `javascript:` links, event attributes, raw HTML.
+- [ ] First load is at most 60 kB gzip, recorded in the log.
+- [ ] `j`, `k`, `/` and `?` work as in the TUI, and every control is reachable by keyboard.
 - [ ] The app makes no network request after load.
 - [ ] `parseDocument` is imported from `src/core`, and the root package is unchanged (`git status` shows only `web/`).
 
@@ -72,7 +140,7 @@ Change the text, and never lose an earlier one.
 
 Files:
 
-- `web/src/apply.ts`: `apply(doc, op)` for `write`, `check`, `undo`, `redo`, `restore`, with the burst rule and the keep rule.
+- `web/src/apply.ts`: `apply(doc, op, now, id)` for `edit`, `put`, `check`, `undo`, `redo`, `restore`, as the versions table in the spec.
 - `web/src/apply.test.ts`.
 - `web/src/Source.tsx`: CodeMirror 6, loaded on first use.
 - `web/src/patch.ts`: common prefix and suffix, so an outside change lands as one small edit.
@@ -82,6 +150,7 @@ Files:
 
 Accept:
 
+- [ ] Every row of the versions table is a test, with `now` passed in and no waiting.
 - [ ] Typing for a minute makes one version, not hundreds.
 - [ ] Undo and redo walk the versions and change none of them.
 - [ ] An edit after undo appends at the tip, the undone versions are still in the picker.
@@ -101,9 +170,7 @@ Files:
 - `web/src/apply.ts`: `add`, `edit`, `archive`, `restore`, each appending an event with the next `seq`.
 - `web/src/apply.test.ts`.
 - `web/src/Margin.tsx`: threads beside their lines, draft, reply, edit, archive.
-- `web/src/thread.ts`: the thread reducer.
 - `web/src/atoms.ts`: `store`, `rows`, keyed `thread`.
-- Tests: `thread.test.ts`.
 
 Accept:
 
@@ -146,12 +213,14 @@ Files:
 - `web/src/pipe.ts`: the socket to the relay, `on(request)` and `answer(id, reply)`, reconnect with backoff.
 - `web/src/serve.ts`: maps each call to an op and each answer to a status and body, holds open waits, moves the cursor on ack.
 - `web/src/apply.ts`: `read`, `list`, `wait`.
-- `web/src/link.ts`: the link reducer.
+- `web/src/machine.ts`: `machine` and `never`.
+- `web/src/link.ts`: the connection step, as the table in the spec, with its `run`.
+- `web/src/parse.ts`: requests and the stored record, checked by hand.
 - `web/src/agent.txt`: the instructions, also copied to the site root as `agent.txt`.
   `serve.ts` answers a `GET` on the room URL with it, filled in.
 - `web/src/Connect.tsx`: the one-line prompt, copy, "new link", "agent listening" or "agent away", the plain-at-relay notice.
 - `web/src/Page.tsx`: glow on lines changed by someone else.
-- Tests: `serve.test.ts` against an in-memory pipe, `link.test.ts`.
+- Tests: `serve.test.ts` against an in-memory pipe, `link.test.ts` with no real timer, `parse.test.ts`, a property test that the cursor never loses or repeats an event.
 
 Accept:
 
