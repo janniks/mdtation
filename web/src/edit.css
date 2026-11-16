@@ -1,0 +1,94 @@
+/* The editor reads like the page: CodeMirror's lines styled as .mt-doc styles its blocks. Lines take padding, never margins, so CodeMirror measures them right. */
+.mt-edit .cm-editor.cm-focused {
+  outline: none;
+}
+
+.mt-edit .cm-scroller {
+  font-family: var(--sans);
+  line-height: 1.65;
+  overflow: visible;
+}
+
+.mt-edit .cm-content {
+  padding: 0;
+  caret-color: var(--doc-text);
+}
+
+.mt-edit .cm-line {
+  padding: 0;
+}
+
+.mt-edit .cm-h1,
+.mt-edit .cm-h2,
+.mt-edit .cm-h3,
+.mt-edit .cm-h4,
+.mt-edit .cm-h5,
+.mt-edit .cm-h6 {
+  padding-top: 0.6em;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.mt-edit .cm-h1 {
+  font-size: 1.9em;
+  letter-spacing: -0.025em;
+}
+
+.mt-edit .cm-h2 {
+  font-size: 1.4em;
+  color: var(--doc-heading);
+}
+
+.mt-edit .cm-h3 {
+  font-size: 1.15em;
+}
+
+.mt-edit .cm-b {
+  font-weight: 600;
+}
+
+.mt-edit .cm-i {
+  font-style: italic;
+}
+
+.mt-edit .cm-s {
+  text-decoration: line-through;
+}
+
+.mt-edit .cm-a {
+  color: var(--doc-link);
+}
+
+.mt-edit .cm-code {
+  border-radius: var(--r6);
+  background: var(--doc-input);
+  font: 0.85em var(--mono);
+}
+
+.mt-edit .cm-pre,
+.mt-edit .cm-table {
+  font: 0.875em / 1.6 var(--mono);
+}
+
+.mt-edit .cm-pre {
+  padding: 0 1.2em;
+  background: var(--doc-panel);
+}
+
+.mt-edit .cm-quote {
+  padding: 0 1.1em;
+  background: var(--doc-panel);
+  color: var(--doc-hint);
+}
+
+.mt-edit .cm-hr,
+.mt-edit .cm-bullet {
+  color: var(--doc-muted);
+}
+
+.mt-edit input[type="checkbox"] {
+  margin: 0 0.45em 0 0;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
+}

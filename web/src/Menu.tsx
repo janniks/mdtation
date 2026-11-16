@@ -31,12 +31,7 @@ export function Menu({
   }
 
   return (
-    <nav class="mt-actions" aria-label="Document">
-      {open && (
-        <button type="button" class="mt-chip" onClick={() => run("print")} aria-keyshortcuts="p">
-          PDF
-        </button>
-      )}
+    <>
       <button type="button" class="mt-chip" popovertarget="mt-menu" aria-label="More actions">
         More
       </button>
@@ -50,6 +45,6 @@ export function Menu({
             </button>
           ))}
       </div>
-    </nav>
+    </>
   );
 }

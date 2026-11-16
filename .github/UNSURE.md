@@ -309,3 +309,33 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] Raster `data:` images load without consent, and a link to one is allowed
   - alternative: chips for all images until allowed
   - why: they contact nobody; svg stays blocked.
+
+## 2026-11-16 — .github/plans/web-DRAFT.md (phase 2)
+
+- [ ] The editor is CodeMirror 6 live preview, picked without the owner's answer
+  - alternative: Milkdown (block feel, rewrites 5 of 52 lines on round trip, 1.5 s at 200 kB)
+  - why: measured; only `web/src/editor.ts` imports it, so a swap touches one file.
+- [ ] CRLF and lone CR become LF when a document is opened or put
+  - alternative: keep the bytes and teach the editor CRLF
+  - why: editing a CRLF line left a stray CR; this gives up "stored as pasted" for such files.
+- [ ] A second tab is read-only ("Already open in another tab.")
+  - alternative: sync tabs through a broadcast channel
+  - why: delta saves from two tabs destroyed the document.
+- [ ] A leave-page prompt shows while text is unsaved (at most 400 ms after a key)
+  - alternative: no prompt, accept the loss window
+  - why: a save started during unload did not survive in Chromium.
+- [ ] Retention pins both sides of every change of author, so unnamed versions can exceed 50
+  - alternative: pin only the version before an agent version
+  - why: the narrower rule let a pinned version lose its pin when its neighbour was dropped.
+- [ ] A write event announces a whole burst when the next version closes it
+  - alternative: an event per new version
+  - why: the plan says "an edit that closes a burst"; an open burst stays unannounced until then.
+- [ ] Restore and download live in the peek view, not on each picker row
+  - alternative: per-row actions as the brief says
+  - why: fewer things per row.
+- [ ] First load stays at 56.9 kB with the renderer in it; the 40 kB box is not met
+  - alternative: lazy-load markdown-it (entry near 15 kB, same total for a returning visitor)
+  - why: the read view is the first paint.
+- [ ] The style nonce in the page policy is static
+  - alternative: mount the editor in a shadow root
+  - why: no server to mint one; a shadow root breaks key handling.

@@ -1,4 +1,4 @@
-export type Action = "down" | "up" | "open" | "save" | "print" | "images" | "help";
+export type Action = "down" | "up" | "open" | "edit" | "save" | "print" | "images" | "help";
 
 export interface Press {
   key: string;
@@ -15,6 +15,7 @@ export interface Key {
 export const keys: Key[] = [
   { key: "j", act: "down", label: "Scroll down" },
   { key: "k", act: "up", label: "Scroll up" },
+  { key: "e", act: "edit", label: "Edit the page" },
   { key: "o", act: "open", label: "Open a file" },
   { key: "s", act: "save", label: "Download markdown" },
   { key: "p", act: "print", label: "Download PDF" },

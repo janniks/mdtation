@@ -1,8 +1,8 @@
 import { useMemo } from "preact/hooks";
 import { render } from "./render.ts";
-import type { Sheet } from "./wire.ts";
+import type { Doc } from "./wire.ts";
 
-export function Page({ doc, open }: { doc: Sheet | null; open: () => void }) {
+export function Page({ doc, open }: { doc: Doc | null; open: () => void }) {
   const html = useMemo(
     () => (doc ? render(doc.text, { images: doc.images }) : ""),
     [doc?.text, doc?.images],

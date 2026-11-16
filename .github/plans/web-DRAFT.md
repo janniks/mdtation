@@ -1389,3 +1389,9 @@ One entry per phase, added by the orchestrator: date, phase, commit, first load 
   - tests: 43, smoke 18 of 18 on local `wrangler dev`
   - lines: 260 in `relay/src` without tests, over the 200 target
   - note: built by Opus, reviewed by Fable, three must-fixes applied; not deployed, spike 4 open
+- 2026-11-16, phase 2
+  - commit: this one
+  - first load gzip: 56.9 kB, editor chunk 97.8 kB (`gzip -c`)
+  - tests: 191
+  - lines: 2,174 in `web/src` without tests
+  - note: CodeMirror live preview behind `editor.ts`, owner has not confirmed the pick; review found three data-loss bugs (two tabs, debounce, CRLF), all fixed; first load box of 40 kB not met; change glow not built; Chromium only

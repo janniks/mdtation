@@ -5,6 +5,7 @@ import { action } from "./keys.ts";
 const cases: [string, string, boolean, boolean, string | null][] = [
   ["j scrolls down", "j", false, false, "down"],
   ["k scrolls up", "k", false, false, "up"],
+  ["e edits the page", "e", false, false, "edit"],
   ["o opens a file", "o", false, false, "open"],
   ["s downloads markdown", "s", false, false, "save"],
   ["p prints", "p", false, false, "print"],

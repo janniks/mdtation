@@ -11,27 +11,33 @@ export interface Version {
 }
 
 export interface Doc {
-  v: 1;
-  name: string;
+  id: string; // never changes, keys storage and events
+  name: string; // a path with its extension, unique in the session
   text: string; // equals the text of version `head`
   file: File; // comments as made, never rebased: CommentStore.toJSON()
   spots: Record<string, { n: number; line: number }>; // origin of each top comment: version and 0-based line
   versions: Version[]; // oldest first
   head: number; // n of the version on screen
   kept: number; // n of the last agent version the person kept or reverted
-  events: Event[];
-  seq: number; // last event seq
-  seen: number; // the one cursor: last acked seq, events at or below it are trimmed
-  sent: number; // last seq delivered in a wait answer
+  served?: string; // the text last served to the agent or copied for chat: the base of the next merge
   saved?: number; // seq at the last download or bundle
   images?: true; // remote images allowed for this document
+  news: number; // agent versions and replies since this file was last in front
+}
+
+export interface Session {
+  v: 2;
+  docs: Doc[]; // in the order added
+  front: string; // id of the file on screen, "" when empty
+  events: Event[];
+  seq: number; // last event seq, one sequence for the session
+  seen: number; // the one cursor: last acked seq, events at or below it are trimmed
+  sent: number; // last seq delivered in a wait answer
   secret?: string; // set once Connect was pressed, never exported
 }
 
-/** The part of a Doc that phase 1 stores; phase 2 grows the record into a full Doc. */
-export type Sheet = Pick<Doc, "v" | "name" | "text" | "images">;
-
-export type Event = { seq: number; at: number; by: string; version: number } & (
+/** An event as one file's step makes it; `apply` stamps `seq` and `file` on it. */
+export type Fact = { at: number; by: string; version: number } & (
   | {
       event: "comment";
       what: "new" | "edit" | "archive" | "restore";
@@ -45,9 +51,12 @@ export type Event = { seq: number; at: number; by: string; version: number } & (
   | { event: "check"; name: string }
 );
 
+export type Event = { seq: number; file: string } & Fact; // file = the Doc's id, sent to the agent as its name
+
 export type Op =
-  | { op: "edit"; text: string }
-  | { op: "put"; text: string; base?: number }
+  | { op: "edit"; text: string } // a person typing
+  | { op: "put"; text: string; base?: string } // a rewrite; with a base it is merged against the tip
+  | { op: "serve" } // remember the head text as the base of the next merge
   | { op: "check"; name: string }
   | { op: "undo" }
   | { op: "redo" }
@@ -56,9 +65,19 @@ export type Op =
   | { op: "amend"; id: string; text: string }
   | { op: "archive"; id: string }
   | { op: "revive"; id: string }
-  | { op: "keep"; n: number }
-  | { op: "allow" }
-  | { op: "ack"; seq: number };
+  | { op: "keep"; n: number } // the banner's Keep
+  | { op: "allow" } // load remote images
+  | { op: "ack"; seq: number }
+  | { op: "open"; name: string; text: string } // adds a file, Fault(409) past 20
+  | { op: "close" }
+  | { op: "rename"; name: string }
+  | { op: "front" };
+
+/** The ops that only move through a file's versions. */
+export type Move = Extract<
+  Op,
+  { op: "edit" | "put" | "check" | "undo" | "redo" | "restore" | "keep" }
+>;
 
 export interface Ctx {
   now: number;
@@ -68,8 +87,15 @@ export interface Ctx {
 }
 
 export interface Out {
-  doc: Doc;
+  all: Session;
   events: Event[];
+  reply?: unknown;
+}
+
+/** What a per-file function returns. */
+export interface Step {
+  doc: Doc;
+  events: Fact[];
   reply?: unknown;
 }
 

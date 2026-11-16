@@ -1,0 +1,141 @@
+.mt-versions {
+  position: fixed;
+  inset: auto;
+  width: min(320px, calc(100vw - var(--gap) * 2));
+  margin: 0;
+  padding: 6px;
+  border: 0;
+  border-radius: var(--r14);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow);
+  font-size: var(--small);
+}
+
+.mt-versions:popover-open {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  top: calc(var(--bar) - 8px);
+  right: max(var(--gap), calc((100vw - var(--column)) / 2));
+  max-height: 70vh;
+}
+
+.mt-walk,
+.mt-check {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+}
+
+.mt-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.mt-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r8);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.mt-row:hover,
+.mt-row:focus-visible {
+  background: var(--soft);
+}
+
+.mt-row[aria-current] {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+
+.mt-named > span:first-child {
+  font-weight: 600;
+}
+
+.mt-when {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.mt-check input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r14);
+  background: var(--soft);
+  color: inherit;
+  font: inherit;
+}
+
+.mt-chip:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.mt-edit-chip {
+  min-width: 56px;
+}
+
+.mt-peek-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.mt-peek .mt-peek-bar h1 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.15em;
+}
+
+.mt-same {
+  color: var(--doc-muted);
+}
+
+.mt-hunk {
+  display: grid;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: var(--r10);
+  background: var(--doc-panel);
+  font: 0.875em / 1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mt-at {
+  margin-bottom: 4px;
+  color: var(--doc-muted);
+  font-family: var(--sans);
+}
+
+.mt-hunk del,
+.mt-hunk ins {
+  padding: 0 6px;
+  border-radius: var(--r6);
+  text-decoration: none;
+}
+
+.mt-hunk del {
+  background: color-mix(in oklab, var(--doc-gone) 12%, transparent);
+  color: var(--doc-gone);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--doc-gone) 50%, transparent);
+}
+
+.mt-hunk ins {
+  background: var(--doc-came);
+}

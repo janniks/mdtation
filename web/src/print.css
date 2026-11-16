@@ -2,7 +2,20 @@
   margin: 18mm 16mm;
 }
 
+.mt-sheet {
+  display: none;
+}
+
 @media print {
+  /* A version or the editor's text printed in place of the screen (save.ts). */
+  body:has(> .mt-sheet) .mt-app {
+    display: none !important;
+  }
+
+  .mt-sheet {
+    display: block;
+  }
+
   /* Ink on white whatever the screen theme: light-dark() tokens follow this. */
   :root {
     color-scheme: light;
