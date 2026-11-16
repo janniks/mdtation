@@ -1390,8 +1390,13 @@ One entry per phase, added by the orchestrator: date, phase, commit, first load 
   - lines: 260 in `relay/src` without tests, over the 200 target
   - note: built by Opus, reviewed by Fable, three must-fixes applied; not deployed, spike 4 open
 - 2026-11-16, phase 2
-  - commit: this one
+  - commit: `0b5876b`
   - first load gzip: 56.9 kB, editor chunk 97.8 kB (`gzip -c`)
   - tests: 191
   - lines: 2,174 in `web/src` without tests
   - note: CodeMirror live preview behind `editor.ts`, owner has not confirmed the pick; review found three data-loss bugs (two tabs, debounce, CRLF), all fixed; first load box of 40 kB not met; change glow not built; Chromium only
+- 2026-11-16, phase 3
+  - commit: this one
+  - first load gzip: 63.2 kB, editor chunk 97.8 kB (`gzip -c`)
+  - tests: 295
+  - note: threads in the read view; review found four faults (no text selection, dead keys in a card, silent draft loss, a confident wrong anchor on repeated lines), all fixed; placing 100 threads went from 268 ms a call to 0.1 ms after the first; `fresh(all, agent)` takes the agent's name, a change to the seam; agent glow unseen until phase 5; Chromium only

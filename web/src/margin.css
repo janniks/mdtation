@@ -1,0 +1,200 @@
+/* Comment threads, modelled on the terminal tool's comment popup. The agent speaks in the link colour. */
+
+.mt-paper {
+  position: relative;
+}
+
+.mt-margin {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* A mark sits in the page's gutter, its right edge just left of the text. */
+.mt-pin {
+  position: absolute;
+  min-width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in oklab, var(--doc-mark) 16%, var(--doc-page));
+  color: var(--doc-mark);
+  font: 500 11px / 18px var(--mono);
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateX(-100%);
+  transition: background-color var(--fast) var(--ease);
+}
+
+.mt-pin:hover {
+  background: color-mix(in oklab, var(--doc-mark) 28%, var(--doc-page));
+}
+
+.mt-pin.mt-replied {
+  background: var(--doc-link);
+  color: var(--doc-page);
+}
+
+/* Spread by a shadow, so the slab never moves the text. */
+.mt-doc .mt-on {
+  border-radius: var(--r6);
+  background: var(--doc-slab);
+  box-shadow: 0 0 0 6px var(--doc-slab);
+}
+
+.mt-card {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+  padding: 12px 14px;
+  border-radius: var(--r14);
+  background: var(--doc-slab);
+  color: var(--doc-text);
+  box-shadow: var(--shadow);
+  font-size: var(--body);
+  pointer-events: auto;
+  animation: mt-rise var(--fade) var(--ease) both;
+}
+
+.mt-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  color: var(--doc-muted);
+  font: 12px / 1.4 var(--mono);
+}
+
+.mt-head > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.mt-changed {
+  color: var(--doc-mark);
+}
+
+.mt-quote {
+  max-height: 8em;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--r8);
+  background: color-mix(in oklab, var(--doc-mark) 10%, transparent);
+  color: var(--doc-hint);
+  font: 13px / 1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+
+.mt-entries {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-entries li {
+  position: relative;
+  isolation: isolate;
+}
+
+.mt-entries p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mt-who {
+  display: flex;
+  gap: 10px;
+  color: var(--doc-muted);
+  font-size: 12px;
+}
+
+.mt-agent,
+.mt-agent .mt-who {
+  color: var(--doc-link);
+}
+
+/* A fresh agent reply: up in 200 ms, hold 500 ms, settle over 1300 ms. */
+.mt-fresh::before {
+  content: "";
+  position: absolute;
+  inset: -4px -6px;
+  z-index: -1;
+  border-radius: var(--r8);
+  background: var(--doc-glow);
+  opacity: 0;
+  animation: mt-glow 2000ms ease-in-out both;
+}
+
+@keyframes mt-glow {
+  10%,
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.mt-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--doc-muted);
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--fast) var(--ease);
+}
+
+.mt-link:hover {
+  color: var(--doc-text);
+}
+
+.mt-reply {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.mt-reply textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--r10);
+  background: var(--doc-page);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.mt-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mt-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--doc-muted);
+  font: 12px var(--mono);
+}
+
+@media print {
+  .mt-margin {
+    display: none;
+  }
+
+  .mt-doc .mt-on {
+    background: none;
+    box-shadow: none;
+  }
+}

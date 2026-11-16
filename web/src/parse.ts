@@ -1,4 +1,6 @@
+import type { Anchor, Comment } from "../../src/core/comment.ts";
 import { FILES, LIMIT } from "./apply.ts";
+import { NOTE } from "./threads.ts";
 import { Fault, type Doc, type Event, type Session, type Version } from "./wire.ts";
 
 type Obj = Record<string, unknown>;
@@ -23,6 +25,12 @@ function reader() {
         ? v
         : bad(`${path}${key}`, "must be a number", 0);
     },
+    index: (x: Obj, key: string, path: string): number => {
+      const v = x[key];
+      return Number.isInteger(v) && typeof v === "number" && v >= 0
+        ? v
+        : bad(`${path}${key}`, "must be a whole number of at least 0", 0);
+    },
     count: (x: Obj, key: string, path: string): number => {
       const v = x[key];
       return Number.isInteger(v) && typeof v === "number" && v >= 1
@@ -35,6 +43,13 @@ function reader() {
         return bad(`${path}${key}`, "must be a string", "");
       }
       return v.length > LIMIT ? bad(`${path}${key}`, `must be at most ${LIMIT} characters`, "") : v;
+    },
+    note: (x: Obj, key: string, path: string): string => {
+      const v = x[key];
+      if (typeof v !== "string") {
+        return bad(`${path}${key}`, "must be a string", "");
+      }
+      return v.length > NOTE ? bad(`${path}${key}`, `must be at most ${NOTE} characters`, "") : v;
     },
     str: (x: Obj, key: string, path: string): string => {
       const v = x[key];
@@ -89,8 +104,110 @@ function event(r: Reader, raw: unknown, path: string): Event {
   if (x.event === "check") {
     return { ...base, event: "check", name: r.str(x, "name", at) };
   }
-  // Comment events are made from phase 3 on; until then the store holds none.
-  return r.bad(`${at}event`, "must be write or check", { ...base, event: "check", name: "" });
+  if (x.event === "comment") {
+    const what = x.what;
+    if (what !== "new" && what !== "edit" && what !== "archive" && what !== "restore") {
+      return r.bad(`${at}what`, "must be new, edit, archive or restore", {
+        ...base,
+        event: "check",
+        name: "",
+      });
+    }
+    return {
+      ...base,
+      event: "comment",
+      what,
+      id: r.str(x, "id", at),
+      line: r.count(x, "line", at),
+      text: r.note(x, "text", at),
+      ...(x.quote === undefined ? {} : { quote: r.note(x, "quote", at) }),
+      ...(x.re === undefined ? {} : { re: r.str(x, "re", at) }),
+    };
+  }
+  return r.bad(`${at}event`, "must be comment, write or check", {
+    ...base,
+    event: "check",
+    name: "",
+  });
+}
+
+function anchor(r: Reader, raw: unknown, path: string): Anchor {
+  const x = r.obj(raw, path);
+  const at = `${path}.`;
+  if (x.kind === "heading") {
+    const slug = r
+      .list(x, "slug", at)
+      .map((s, i) =>
+        typeof s === "string" ? s : r.bad(`${at}slug[${i}]`, "must be a string", ""),
+      );
+    return { kind: "heading", slug };
+  }
+  if (x.kind === "line") {
+    const n = r.index(x, "n", at);
+    return x.text === undefined
+      ? { kind: "line", n }
+      : { kind: "line", n, text: r.text(x, "text", at) };
+  }
+  return r.bad(`${at}kind`, "must be heading or line", { kind: "line", n: 0 });
+}
+
+function comment(r: Reader, raw: unknown, path: string): Comment {
+  const x = r.obj(raw, path);
+  const at = `${path}.`;
+  const out: Comment = {
+    id: r.str(x, "id", at),
+    anchor: anchor(r, x.anchor, `${at}anchor`),
+    text: r.note(x, "text", at),
+    createdAt: r.num(x, "createdAt", at),
+  };
+  if (!out.id) {
+    r.bad(`${at}id`, "must not be empty", null);
+  }
+  if (!out.text.trim()) {
+    r.bad(`${at}text`, "must not be blank", null);
+  }
+  for (const flag of ["agent", "lost"]) {
+    if (x[flag] !== undefined && x[flag] !== true) {
+      r.bad(`${at}${flag}`, "must be true or absent", null);
+    }
+  }
+  if (x.agent === true && x.author === undefined) {
+    r.bad(`${at}agent`, "needs an author", null);
+  }
+  return {
+    ...out,
+    ...(x.quote === undefined ? {} : { quote: r.note(x, "quote", at) }),
+    ...(x.author === undefined ? {} : { author: r.str(x, "author", at) }),
+    ...(x.agent === true ? { agent: true } : {}),
+    ...(x.re === undefined ? {} : { re: r.str(x, "re", at) }),
+    ...(x.lost === true ? { lost: true } : {}),
+    ...(x.archivedAt === undefined ? {} : { archivedAt: r.num(x, "archivedAt", at) }),
+  };
+}
+
+/** Each top comment has a spot on a stored version, each reply answers a top comment of the same file. */
+function threads(r: Reader, comments: Comment[], doc: Doc, at: string): void {
+  const tops = new Set(comments.filter((c) => c.re === undefined).map((c) => c.id));
+  comments.forEach((c, i) => {
+    if (c.re !== undefined && !tops.has(c.re)) {
+      r.bad(`${at}file.comments[${i}].re`, "must name a top comment of this file", null);
+    }
+    if (c.re === undefined && !Object.hasOwn(doc.spots, c.id)) {
+      r.bad(`${at}spots`, `must hold a spot for ${c.id}`, null);
+    }
+  });
+  for (const [id, spot] of Object.entries(doc.spots)) {
+    const origin = doc.versions.find((v) => v.n === spot.n);
+    if (!tops.has(id)) {
+      r.bad(`${at}spots.${id}`, "must name a top comment", null);
+    }
+    if (!origin) {
+      r.bad(`${at}spots.${id}.n`, "must name a stored version", null);
+    }
+    if (origin && spot.line >= origin.text.split("\n").length) {
+      r.bad(`${at}spots.${id}.line`, "must be a line of its version", null);
+    }
+  }
 }
 
 function doc(r: Reader, raw: unknown, path: string): Doc {
@@ -98,12 +215,15 @@ function doc(r: Reader, raw: unknown, path: string): Doc {
   const at = `${path}.`;
   const versions = r.list(x, "versions", at).map((v, i) => version(r, v, `${at}versions[${i}]`));
   const file = r.obj(x.file, `${at}file`);
-  // Threads are parsed from phase 3 on, which writes the first comment.
-  if (
-    r.list(file, "comments", `${at}file.`).length > 0 ||
-    r.list(file, "marks", `${at}file.`).length > 0
-  ) {
-    r.bad(`${at}file`, "must hold no comments yet", null);
+  const comments = r
+    .list(file, "comments", `${at}file.`)
+    .map((c, i) => comment(r, c, `${at}file.comments[${i}]`));
+  // The web app writes no marks and no base: checkpoints are versions, and anchors are placed from their origin.
+  if (r.list(file, "marks", `${at}file.`).length > 0) {
+    r.bad(`${at}file.marks`, "must be empty", null);
+  }
+  if (file.base !== undefined) {
+    r.bad(`${at}file.base`, "must be absent", null);
   }
   const spots = Object.fromEntries(
     Object.entries(r.obj(x.spots, `${at}spots`)).map(([id, s]) => {
@@ -111,8 +231,8 @@ function doc(r: Reader, raw: unknown, path: string): Doc {
       return [
         id,
         {
-          n: r.num(spot, "n", `${at}spots.${id}.`),
-          line: r.num(spot, "line", `${at}spots.${id}.`),
+          n: r.count(spot, "n", `${at}spots.${id}.`),
+          line: r.index(spot, "line", `${at}spots.${id}.`),
         },
       ];
     }),
@@ -121,7 +241,7 @@ function doc(r: Reader, raw: unknown, path: string): Doc {
     id: r.str(x, "id", at),
     name: r.str(x, "name", at),
     text: r.text(x, "text", at),
-    file: { comments: [], marks: [] },
+    file: { comments, marks: [] },
     spots,
     versions,
     head: r.count(x, "head", at),
@@ -141,6 +261,7 @@ function doc(r: Reader, raw: unknown, path: string): Doc {
   if (x.images !== undefined && x.images !== true) {
     r.bad(`${at}images`, "must be true or absent", null);
   }
+  threads(r, comments, out, at);
   return {
     ...out,
     ...(x.served === undefined ? {} : { served: r.str(x, "served", at) }),
@@ -174,6 +295,11 @@ export function record(raw: unknown): Session | Fault {
   if (ids.size < out.docs.length) {
     r.bad("docs", "must have distinct ids", null);
   }
+  // Thread ids are unique in the session, so a reply needs no file name.
+  const notes = out.docs.flatMap((d) => d.file.comments.map((c) => c.id));
+  if (new Set(notes).size < notes.length) {
+    r.bad("comments", "must have distinct ids", null);
+  }
   if (new Set(out.docs.map((d) => d.name)).size < out.docs.length) {
     r.bad("docs", "must have distinct names", null);
   }
@@ -185,6 +311,15 @@ export function record(raw: unknown): Session | Fault {
   }
   if (out.events.some((e) => e.seq > out.seq)) {
     r.bad("seq", "must be at least the seq of every event", null);
+  }
+  for (const key of ["seen", "sent"] as const) {
+    if (out[key] > out.seq) {
+      r.bad(key, "must be at most seq", null);
+    }
+  }
+  // Acked events are dropped, and the rest keep the order they were made in.
+  if (out.events.some((e, i) => e.seq <= Math.max(out.seen, out.events[i - 1]?.seq ?? 0))) {
+    r.bad("events", "must have seqs that rise and are above seen", null);
   }
   return r.fault() ?? out;
 }

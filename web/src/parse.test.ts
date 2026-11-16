@@ -1,13 +1,35 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { apply, blank } from "./apply.ts";
 import { record } from "./parse.ts";
-import { Fault, type Doc, type Session } from "./wire.ts";
+import { Fault, type Ctx, type Doc, type Op, type Session } from "./wire.ts";
 
 const doc: Doc = {
   id: "f1",
   name: "plan.md",
   text: "# Plan B",
-  file: { comments: [], marks: [] },
+  file: {
+    comments: [
+      {
+        id: "c1",
+        anchor: { kind: "heading", slug: ["plan"] },
+        text: "name it",
+        createdAt: 15,
+        quote: "Plan",
+      },
+      {
+        id: "c2",
+        anchor: { kind: "heading", slug: ["plan"] },
+        text: "Plan B, then",
+        createdAt: 18,
+        author: "agent",
+        agent: true,
+        re: "c1",
+        archivedAt: 30,
+      },
+    ],
+    marks: [],
+  },
   spots: { c1: { n: 1, line: 0 } },
   versions: [
     { n: 1, at: 10, by: "you", began: 10, text: "# Plan", name: "pasted" },
@@ -25,8 +47,22 @@ const session: Session = {
   events: [
     { seq: 1, at: 20, by: "agent", file: "f1", version: 3, event: "write", ranges: [[1, 1]] },
     { seq: 2, at: 21, by: "you", file: "f1", version: 3, event: "check", name: "ok" },
+    {
+      seq: 3,
+      at: 22,
+      by: "you",
+      file: "f1",
+      version: 3,
+      event: "comment",
+      what: "edit",
+      id: "c1",
+      line: 1,
+      text: "name it",
+      quote: "Plan",
+      re: "c0",
+    },
   ],
-  seq: 2,
+  seq: 3,
   seen: 0,
   sent: 0,
 };
@@ -53,6 +89,17 @@ test("unknown fields are dropped, also the file id a stored version row carries"
 
 const swap = (patch: Record<string, unknown>) => ({ ...session, docs: [{ ...doc, ...patch }] });
 
+const [top, reply] = doc.file.comments;
+
+/** The fixture with its first comment changed by `patch`. */
+const note = (patch: Record<string, unknown>) =>
+  swap({ file: { comments: [{ ...top, ...patch }, reply], marks: [] } });
+
+const comment = session.events[2];
+
+// A file with no threads, to copy where comment ids would clash.
+const bare = { ...doc, file: { comments: [], marks: [] }, spots: {} };
+
 const bad: [string, unknown, string][] = [
   ["not an object", "text", "record"],
   ["null", null, "record"],
@@ -66,21 +113,91 @@ const bad: [string, unknown, string][] = [
   ["a version without text", swap({ versions: [{ n: 3, at: 1, by: "a", began: 1 }] }), "text"],
   ["images set to false", swap({ images: false }), "images"],
   ["a spot without a line", swap({ spots: { c1: { n: 1 } } }), "line"],
+  ["a spot on a fractional line", swap({ spots: { c1: { n: 1, line: 0.5 } } }), "line"],
+  ["a spot on a line past its version", swap({ spots: { c1: { n: 1, line: 1 } } }), "line"],
+  ["a spot on a missing version", swap({ spots: { c1: { n: 2, line: 0 } } }), "n"],
+  [
+    "a spot for no comment",
+    swap({ spots: { c1: { n: 1, line: 0 }, c9: { n: 1, line: 0 } } }),
+    "c9",
+  ],
+  ["a top comment with no spot", swap({ spots: {} }), "spots"],
+  ["comments that are not a list", swap({ file: { comments: {}, marks: [] } }), "comments"],
+  ["a mark", swap({ file: { comments: doc.file.comments, marks: [{ at: 1 }] } }), "marks"],
+  ["a base text", swap({ file: { ...doc.file, base: "x" } }), "base"],
+  ["a comment with an empty id", note({ id: "" }), "id"],
+  ["a comment with blank text", note({ text: " " }), "text"],
+  ["a comment with numeric text", note({ text: 3 }), "text"],
+  ["a comment over the size limit", note({ text: "x".repeat(10_001) }), "text"],
+  ["a quote over the size limit", note({ quote: "x".repeat(10_001) }), "quote"],
+  ["a comment without a time", note({ createdAt: undefined }), "createdAt"],
+  ["an anchor of an unknown kind", note({ anchor: { kind: "word" } }), "kind"],
+  ["a line anchor on a negative line", note({ anchor: { kind: "line", n: -1 } }), "n"],
+  [
+    "a heading anchor with a numeric slug",
+    note({ anchor: { kind: "heading", slug: [1] } }),
+    "slug",
+  ],
+  ["agent set to false", note({ agent: false }), "agent"],
+  ["lost set to 1", note({ lost: 1 }), "lost"],
+  ["an archive time that is text", note({ archivedAt: "now" }), "archivedAt"],
+  [
+    "a reply to no comment",
+    swap({ file: { comments: [top, { ...reply, re: "c9" }], marks: [] } }),
+    "re",
+  ],
+  [
+    "a reply to a reply",
+    swap({
+      file: { comments: [top, reply, { ...reply, id: "c3", re: "c2" }], marks: [] },
+    }),
+    "re",
+  ],
+  [
+    "two comments with one id across files",
+    {
+      ...session,
+      docs: [doc, { ...doc, id: "f2", name: "b.md" }],
+    },
+    "comments",
+  ],
+  [
+    "a comment event of an unknown kind",
+    { ...session, events: [{ ...comment, what: "move" }] },
+    "what",
+  ],
+  ["a comment event on line 0", { ...session, events: [{ ...comment, line: 0 }] }, "line"],
+  ["a comment event without text", { ...session, events: [{ ...comment, text: 1 }] }, "text"],
   ["a fractional head", swap({ head: 2.5 }), "head"],
   ["a version numbered 0", swap({ versions: [{ ...doc.versions[0], n: 0 }], head: 0 }), "n"],
   ["a text over the size limit", swap({ text: "x".repeat(1_000_001) }), "text"],
   ["two files with one id", { ...session, docs: [doc, { ...doc, name: "b.md" }] }, "ids"],
-  ["two files with one name", { ...session, docs: [doc, { ...doc, id: "f2" }] }, "names"],
+  ["two files with one name", { ...session, docs: [doc, { ...bare, id: "f2" }] }, "names"],
   [
     "more than twenty files",
     {
       ...session,
-      docs: Array.from({ length: 21 }, (_, i) => ({ ...doc, id: `f${i}`, name: `${i}.md` })),
+      docs: Array.from({ length: 21 }, (_, i) => ({ ...bare, id: `f${i}`, name: `${i}.md` })),
     },
     "docs",
   ],
   ["a front that names no file", { ...session, front: "f9" }, "front"],
-  ["a seq below an event's", { ...session, seq: 1 }, "seq"],
+  ["a seq below an event's", { ...session, seq: 2 }, "seq"],
+  ["a seen above seq", { ...session, seen: 4, events: [] }, "seen"],
+  ["a sent above seq", { ...session, sent: 4 }, "sent"],
+  ["an event seq of zero", { ...session, events: [{ ...session.events[0], seq: 0 }] }, "events"],
+  [
+    "event seqs that do not rise",
+    { ...session, events: [session.events[1], session.events[0]] },
+    "events",
+  ],
+  [
+    "two events with one seq",
+    { ...session, events: [session.events[0], { ...session.events[1], seq: 1 }] },
+    "events",
+  ],
+  ["an event at or below seen", { ...session, seen: 1 }, "events"],
+  ["an agent comment with no author", note({ agent: true }), "agent"],
   [
     "an event of an unknown kind",
     { ...session, events: [{ ...session.events[0], event: "x" }] },
@@ -101,3 +218,29 @@ for (const [label, input, field] of bad) {
     assert.match(out.message, new RegExp(`\\b${field}\\b`));
   });
 }
+
+test("a session built by apply passes record unchanged", () => {
+  const ctx = (now: number, by = "you"): Ctx => ({
+    now,
+    by,
+    agent: by !== "you",
+    id: () => `${by}${now}`,
+  });
+  const ops: [Op, Ctx][] = [
+    [{ op: "open", name: "plan.md", text: "# Plan\n\nShip it.\n" }, ctx(1)],
+    [{ op: "add", text: "when?", line: 2, quote: "Ship" }, ctx(2)],
+    [{ op: "add", text: "June", re: "you2" }, ctx(3, "agent")],
+    [{ op: "put", text: "# Plan\n\nShip it in June.\n" }, ctx(4, "agent")],
+    [{ op: "amend", id: "you2", text: "when, then?" }, ctx(5)],
+    [{ op: "ack", seq: 2 }, ctx(6)],
+    [{ op: "archive", id: "you2" }, ctx(7)],
+    [{ op: "undo" }, ctx(8)],
+    [{ op: "add", text: "here", line: 0 }, ctx(9)],
+  ];
+  const all = ops.reduce((out, [op, at]) => {
+    const next = apply(out, out.front, op, at);
+    assert.ok(!(next instanceof Fault), next instanceof Fault ? next.message : "");
+    return next.all;
+  }, blank);
+  assert.deepEqual(record(JSON.parse(JSON.stringify(all))), all);
+});

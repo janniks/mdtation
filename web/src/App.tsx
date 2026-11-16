@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { apply, blank, LIMIT } from "./apply.ts";
 import { load, save } from "./db.ts";
 import { Edit } from "./Edit.tsx";
-import { action, keys, type Action } from "./keys.ts";
+import { action, keys, mac, typing, type Action } from "./keys.ts";
+import { Margin } from "./Margin.tsx";
 import { Menu } from "./Menu.tsx";
 import { Page } from "./Page.tsx";
 import { meta, render } from "./render.ts";
@@ -24,19 +25,28 @@ const SAVE_MS = 400;
 
 const OTHER = "Already open in another tab.";
 
+const DRAFT = "Send or drop the comment first.";
+
+// How long a note with an undo stays.
+const UNDO_MS = 6000;
+
+/** A quiet line at the foot of the page, with one way to take back what it reports. */
+interface Note {
+  text: string;
+  undo?: () => void;
+}
+
+// The comment keys, as in the terminal tool; `Margin` handles them.
+const notes = [
+  ["c", "Comment on the selection or the line"],
+  ["[", "Previous comment"],
+  ["]", "Next comment"],
+];
+
 const timer = {
   set: (fn: () => void, ms: number) => window.setTimeout(fn, ms),
   clear: (key: number) => window.clearTimeout(key),
 };
-
-const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
-
-function typing(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
-}
 
 function mode(hash: string): Mode {
   if (hash === "#edit") {
@@ -62,13 +72,15 @@ function ctx(): Ctx {
 export function App() {
   const [boot, set] = useState<Boot>({ tag: "loading" });
   const [view, route] = useState<Mode>(mode(location.hash));
-  const [note, tell] = useState<string | null>(null);
+  const [note, say] = useState<Note | null>(null);
   const [over, drag] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const help = useRef<HTMLDialogElement>(null);
   // The newest session, ahead of the render, so two edits in one frame both land.
   const live = useRef<Session>(blank);
   const store = useRef<Saver<Session> | null>(null);
+  // A comment is being typed in the read view; leaving it would lose the text.
+  const pending = useRef(false);
 
   const all = boot.tag === "ready" ? boot.all : blank;
   // Found open in another tab: this one shows the document and never writes.
@@ -130,6 +142,26 @@ export function App() {
   }, [heading]);
 
   useEffect(() => {
+    if (!note?.undo) {
+      return;
+    }
+    const key = window.setTimeout(() => say((now) => (now === note ? null : now)), UNDO_MS);
+    return () => window.clearTimeout(key);
+  }, [note]);
+
+  function tell(text: string | null) {
+    say(text === null ? null : { text });
+  }
+
+  /** Whether a typed comment holds the read view, said quietly when it does. */
+  function held(): boolean {
+    if (pending.current) {
+      tell(DRAFT);
+    }
+    return pending.current;
+  }
+
+  useEffect(() => {
     if (boot.tag === "ready" && view.tag === "peek" && !peeked) {
       tell("That version is gone.");
       go({ tag: "read" });
@@ -142,17 +174,21 @@ export function App() {
     store.current?.change(next);
   }
 
-  function act(op: Op) {
+  function act(op: Op): Fault | null {
     if (other) {
       tell(OTHER);
-      return;
+      return new Fault(409, OTHER);
     }
     const out = apply(live.current, live.current.front, op, ctx());
     if (out instanceof Fault) {
       tell(out.message);
-      return;
+      return out;
     }
     commit(out.all);
+    if (op.op === "archive") {
+      say({ text: "Thread archived.", undo: () => act({ op: "revive", id: op.id }) });
+    }
+    return null;
   }
 
   function open(name: string, text: string) {
@@ -168,6 +204,9 @@ export function App() {
     }
     if (other) {
       tell(OTHER);
+      return;
+    }
+    if (held()) {
       return;
     }
     if (doc && !confirm(`Replace "${heading}" with the new document?`)) {
@@ -228,7 +267,7 @@ export function App() {
           tell(OTHER);
           return;
         }
-        if (doc) {
+        if (doc && !held()) {
           go(view.tag === "edit" ? { tag: "read" } : { tag: "edit" });
         }
         return;
@@ -353,7 +392,22 @@ export function App() {
     if (doc && peeked) {
       return <Peek doc={doc} n={peeked.n} act={act} close={() => go({ tag: "read" })} />;
     }
-    return <Page doc={doc} open={() => run("open")} />;
+    if (!doc) {
+      return <Page doc={null} open={() => run("open")} />;
+    }
+    return (
+      <Margin
+        key={doc.id}
+        all={all}
+        doc={doc}
+        act={other ? null : act}
+        hold={(busy) => {
+          pending.current = busy;
+        }}
+      >
+        <Page doc={doc} open={() => run("open")} />
+      </Margin>
+    );
   }
 
   return (
@@ -362,7 +416,17 @@ export function App() {
         <span class="mt-pebble" aria-hidden="true" />
         <span class="mt-mark">mdtation</span>
         <nav class="mt-actions" aria-label="Document">
-          {doc && !other && <Versions doc={doc} act={act} peek={(n) => go({ tag: "peek", n })} />}
+          {doc && !other && (
+            <Versions
+              doc={doc}
+              act={act}
+              peek={(n) => {
+                if (!held()) {
+                  go({ tag: "peek", n });
+                }
+              }}
+            />
+          )}
           {doc && !other && (
             <button
               type="button"
@@ -396,9 +460,16 @@ export function App() {
       {page()}
       {note && (
         <div class="mt-note" role="alert">
-          <span>{note}</span>
-          <button type="button" class="mt-chip" onClick={() => tell(null)}>
-            Dismiss
+          <span>{note.text}</span>
+          <button
+            type="button"
+            class="mt-chip"
+            onClick={() => {
+              note.undo?.();
+              tell(null);
+            }}
+          >
+            {note.undo ? "Undo" : "Dismiss"}
           </button>
         </div>
       )}
@@ -412,11 +483,19 @@ export function App() {
               <dd>{k.label}</dd>
             </div>
           ))}
+          {notes.map(([key, label]) => (
+            <div key={key}>
+              <dt>
+                <kbd>{key}</kbd>
+              </dt>
+              <dd>{label}</dd>
+            </div>
+          ))}
           <div>
             <dt>
               <kbd>Esc</kbd>
             </dt>
-            <dd>Back to reading</dd>
+            <dd>Close a comment, or back to reading</dd>
           </div>
           <div>
             <dt>

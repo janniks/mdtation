@@ -1,9 +1,12 @@
+import { ack, thread } from "./threads.ts";
 import { version } from "./versions.ts";
 import {
   Fault,
   never,
   type Ctx,
   type Doc,
+  type Event,
+  type Fact,
   type Op,
   type Out,
   type Session,
@@ -50,10 +53,41 @@ function open(all: Session, name: string, raw: string, ctx: Ctx): Out | Fault {
   return { all: { ...all, docs: [...all.docs, doc], front: doc.id }, events: [] };
 }
 
-/** Puts a file's step into the session and stamps its events with the next seqs and the file. */
+/** The event not yet sent to the agent that an edit of the same comment folds into: its new or an earlier edit. */
+function unsent(all: Session, fact: Fact): Event | undefined {
+  if (fact.event !== "comment" || fact.what !== "edit") {
+    return undefined;
+  }
+  const sent = Math.max(all.sent, all.seen);
+  return all.events.find(
+    (e) =>
+      e.seq > sent &&
+      e.event === "comment" &&
+      e.id === fact.id &&
+      (e.what === "new" || e.what === "edit"),
+  );
+}
+
+/**
+ * Puts a file's step into the session and stamps its events with the next seqs and the file.
+ * A comment edited again before the agent saw it keeps one event, with its seq, its kind and its quote.
+ */
 function commit(all: Session, id: string, step: Step): Out {
-  const events = step.events.map((e, i) => ({ ...e, seq: all.seq + i + 1, file: id }));
   const docs = all.docs.map((d) => (d.id === id ? step.doc : d));
+  const [fact] = step.events;
+  const old = fact && step.events.length === 1 ? unsent(all, fact) : undefined;
+  if (old?.event === "comment" && fact?.event === "comment") {
+    const merged: Event = {
+      ...fact,
+      seq: old.seq,
+      file: id,
+      what: old.what,
+      ...(old.quote === undefined ? {} : { quote: old.quote }),
+    };
+    const events = all.events.map((e) => (e === old ? merged : e));
+    return { all: { ...all, docs, events }, events: [merged], reply: step.reply };
+  }
+  const events = step.events.map((e, i) => ({ ...e, seq: all.seq + i + 1, file: id }));
   const next = { ...all, docs, events: [...all.events, ...events], seq: all.seq + events.length };
   return { all: next, events, reply: step.reply };
 }
@@ -62,6 +96,13 @@ function commit(all: Session, id: string, step: Step): Out {
 export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
   if (op.op === "open") {
     return open(all, op.name, op.text, ctx);
+  }
+  if (op.op === "ack") {
+    const next = ack(all, op.seq);
+    if (next instanceof Fault) {
+      return next;
+    }
+    return { all: next, events: [] };
   }
   const doc = all.docs.find((d) => d.id === id);
   if (!doc) {
@@ -91,14 +132,19 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
       }
       return commit(all, id, step);
     }
-    case "allow":
-      return commit(all, id, { doc: { ...doc, images: true }, events: [] });
-    case "serve":
-    case "ack":
     case "add":
     case "amend":
     case "archive":
-    case "revive":
+    case "revive": {
+      const step = thread(doc, op, ctx);
+      if (step instanceof Fault) {
+        return step;
+      }
+      return commit(all, id, step);
+    }
+    case "allow":
+      return commit(all, id, { doc: { ...doc, images: true }, events: [] });
+    case "serve":
     case "close":
     case "rename":
     case "front":

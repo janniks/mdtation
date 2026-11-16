@@ -339,3 +339,30 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] The style nonce in the page policy is static
   - alternative: mount the editor in a shadow root
   - why: no server to mint one; a shadow root breaks key handling.
+
+## 2026-11-16 — .github/plans/web-DRAFT.md (phase 3)
+
+- [ ] A repeated line (fence, table header, rule) keeps its thread only when a neighbouring line moved with it; otherwise "line changed"
+  - alternative: change `track` in `src/core`, which also serves the terminal tool
+  - why: a thread landed on a new code block with full confidence.
+- [ ] A small rewrite still counts as the same line ("Budget: 10k" to "Budget: 90k" scores 0.80, no label)
+  - alternative: raise the 0.6 likeness in `track`
+  - why: shared with the terminal tool; left alone.
+- [ ] A busy comment draft blocks edit, peek, open and paste with "Send or drop the comment first."
+  - alternative: keep drafts per thread and let the person move freely
+  - why: six routes dropped typed text silently; one guard is the smallest fix.
+- [ ] A selection is never a click; `c` comments on it
+  - alternative: a small "Comment" chip beside the selection
+  - why: copying text was impossible.
+- [ ] An unsent edit event folds into the earlier unsent event for that comment, at the same seq
+  - alternative: every edit is its own event
+  - why: 200 edits of one long comment made a 4 MB session record.
+- [ ] Archive shows "Thread archived." with Undo for 6 s; there is no list of archived threads
+  - alternative: an archive view
+  - why: smallest way back.
+- [ ] Clicks comment per block, threads show in the read view only, the card overlays the lines below it
+  - alternative: per source line, threads in the editor, a card that pushes content
+  - why: first cut as the plan asks; no layout shift.
+- [ ] The card header holds label, status and Archive
+  - alternative: Archive in a menu
+  - why: it left the footer at two things; the header now has three.
