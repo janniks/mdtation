@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "mdtation-relay",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  // One object class, kept in memory only: no KV, R2, D1 or storage binding.
+  "durable_objects": { "bindings": [{ "name": "ROOM", "class_name": "Relay" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
+  // No request logs, no traces, no tail consumers.
+  "observability": { "enabled": false },
+  "logpush": false,
+  "send_metrics": false
+}
