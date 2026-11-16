@@ -142,3 +142,8 @@ Append-only detours / surprises that cost more than one attempt.
 - 2026-11-12: `research/` is git-ignored, so `git add research/...` aborts the whole add and the commit never happens.
   - Evidence that must be committed goes under `.github/specs/<feature>/`.
   - `createTestRenderer` scripts do not exit by themselves: end them with `process.exit(0)` and run under `timeout`.
+- 2026-11-16: a controlled editor echoed stale text and dropped keys under fast typing
+  - cause: the parent pushed back the text from one key earlier in an effect
+  - fix: keep the last text the editor emitted and skip the push when equal (`web/src/Edit.tsx`)
+- 2026-11-16: an IndexedDB save started during page unload does not survive in Chromium when it has to open the database first
+  - keep one open connection and save early; do not rely on `pagehide`
