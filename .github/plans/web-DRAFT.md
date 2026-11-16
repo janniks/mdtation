@@ -129,7 +129,7 @@ wc -l web/src/*.ts web/src/*.tsx | tail -1
 ```
 wave A, all at once:   spikes (one folder each), phase 4 (ready now, no account needed)
 wave B:                phase 1 (done, `46734c7`)
-wave C, one by one:    phase 2 (waits on the owner's editor pick), then phase 3, then phase 3b, then phase 6a
+wave C, one by one:    phase 2 (waits on the owner's editor pick), then phase 3, then phase 3b, then phase 3c, then phase 6a
 wave D:                phase 5 (after 2, 3, 3b, 4)
 wave E:                phase 6b
 ```
@@ -149,6 +149,8 @@ wave E:                phase 6b
   - `apply.ts`: created by phase 2 with the version ops, phase 3 adds the thread ops.
   - `db.ts`: phase 2 (one record per version), then phase 6a (the spare slot).
   - `Menu.tsx`: phase 2 adds nothing, phase 6a adds the bundle and the notices.
+- Several files (spec, Files and tabs): the model lands in phase 2, the tabs and links are phase 3c, the agent's `?file=` and `GET /files` land in phase 5.
+  Whether 3c is in v1 is the owner's call, the default is yes.
 - Phase 5 is alone in its wave.
 - v1 is phases 1 to 6 with 3b, live blocks are unscheduled.
 - Every phase has one user-outcome number under Accept, beside its sizes and test counts.
@@ -162,6 +164,8 @@ File ownership:
   - created in: 2
 - `web/src/threads.ts`, `Margin.tsx`, `margin.css`
   - created in: 3
+- `web/src/links.ts`, `Tabs.tsx`, `tabs.css`
+  - created in: 3c
 - `web/src/bundle.ts`, `web/public/sw.js`
   - created in: 6a
 - `web/src/atoms.ts`, `machine.ts`, `link.ts`, `pipe.ts`, `route.ts`, `serve.ts`, `token.ts`, `agent.txt`, `Connect.tsx`, `connect.css`
@@ -191,25 +195,32 @@ export interface Version {
 }
 
 export interface Doc {
-  v: 1;
-  name: string;
+  id: string;           // never changes, keys storage and events
+  name: string;         // a path with its extension, unique in the session
   text: string;         // equals the text of version `head`
   file: File;           // comments as made, never rebased: CommentStore.toJSON()
   spots: Record<string, { n: number; line: number }>;  // origin of each top comment: version and 0-based line
   versions: Version[];  // oldest first
   head: number;         // n of the version on screen
   kept: number;         // n of the last agent version the person kept or reverted
-  events: Event[];
-  seq: number;          // last event seq
   served?: string;      // the text last served to the agent or copied for chat: the base of the next merge
-  seen: number;         // the one cursor: last acked seq, events at or below it are trimmed
-  sent: number;         // last seq delivered in a wait answer
   saved?: number;       // seq at the last download or bundle
   images?: true;        // remote images allowed for this document
+  news: number;         // agent versions and replies since this file was last in front
+}
+
+export interface Session {
+  v: 2;
+  docs: Doc[];          // in the order added
+  front: string;        // id of the file on screen, "" when empty
+  events: Event[];
+  seq: number;          // last event seq, one sequence for the session
+  seen: number;         // the one cursor: last acked seq, events at or below it are trimmed
+  sent: number;         // last seq delivered in a wait answer
   secret?: string;      // set once Connect was pressed, never exported
 }
 
-export type Event = { seq: number; at: number; by: string; version: number } & (
+export type Event = { seq: number; at: number; by: string; file: string; version: number } & (   // file = the Doc's id, sent to the agent as its name
   | { event: "comment"; what: "new" | "edit" | "archive" | "restore"; id: string; line: number;
       quote?: string; text: string; re?: string }
   | { event: "write"; ranges: [number, number][] }
@@ -228,10 +239,13 @@ export type Op =
   | { op: "archive"; id: string } | { op: "revive"; id: string }
   | { op: "keep"; n: number }                    // the banner's Keep
   | { op: "allow" }                              // load remote images
-  | { op: "ack"; seq: number };
+  | { op: "ack"; seq: number }
+  | { op: "open"; name: string; text: string }   // adds a file, Fault(409) past 20
+  | { op: "close" } | { op: "rename"; name: string } | { op: "front" };   // phase 3c
 
 export interface Ctx { now: number; by: string; agent: boolean; id: () => string }
-export interface Out { doc: Doc; events: Event[]; reply?: unknown }
+export interface Out { all: Session; events: Event[]; reply?: unknown }
+export interface Step { doc: Doc; events: Omit<Event, "seq" | "file">[]; reply?: unknown }   // what a per-file function returns
 
 // An expected failure, returned, never thrown. No parameter property: erasableSyntaxOnly.
 export class Fault extends Error {
@@ -245,22 +259,22 @@ export class Fault extends Error {
 
 ```ts
 // web/src/apply.ts          pure, the only way a Doc changes, created in phase 2
-export function apply(doc: Doc, op: Op, ctx: Ctx): Out | Fault;
-export function blank(name: string, text: string, ctx: Ctx): Doc;
+export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault;   // id = the file the op is for; stamps seq and file on the events
+export const blank: Session;                                     // no files
 
 // web/src/versions.ts       pure, phase 2
-export function version(doc: Doc, op: Op, ctx: Ctx): Out | Fault;
+export function version(doc: Doc, op: Op, ctx: Ctx): Step | Fault;   // one file; apply stamps seq and file on its events
 export const BURST = 60_000;
 export const KEEP = 50;
 
 // web/src/threads.ts        pure, phase 3
 export interface Place { line: number; sure: number }           // sure below 0.6 shows "line changed"
-export function thread(doc: Doc, op: Op, ctx: Ctx): Out | Fault;
+export function thread(doc: Doc, op: Op, ctx: Ctx): Step | Fault;
 export function place(doc: Doc): Record<string, Place>;         // one track(origin, head) per origin version
 export function placed(doc: Doc): CommentStore;                 // comments re-anchored on the head text, derived, never saved
 export function read(doc: Doc, comments: boolean): string;      // GET /doc
-export function fresh(doc: Doc): Event[];                       // the person's events past the cursor
-export function state(doc: Doc, id: string): "new" | "sent" | "received" | "replied";
+export function fresh(all: Session): Event[];                       // the person's events past the cursor
+export function state(all: Session, id: string): "new" | "sent" | "received" | "replied";
 
 // web/src/diff.ts           pure, phase 2
 export interface Hunk { at: number; gone: string[]; came: string[] }
@@ -275,20 +289,21 @@ export interface Editor { set(text: string): void; close(): void }      // set =
 export function mount(el: HTMLElement, text: string, on: (text: string, changes: Change[]) => void): Promise<Editor>;
 
 // web/src/parse.ts          trust edge
-export function record(x: unknown): Doc | Fault;                // Fault(400) names the bad field
+export function record(x: unknown): Session | Fault;                // Fault(400) names the bad field
 
 // web/src/db.ts             effect
 interface Opts { idb?: IDBFactory }                              // injected in tests, as built
 // phase 1, as built: one record in the store `session`.
-// phase 2: stores `session` (the Doc without `versions`) and `versions` (one record per version, key `n`).
-export function load(opts?: Opts): Promise<Doc | Fault | null>;                    // one read transaction: get the session, getAll the versions
-export function save(doc: Doc, last: Doc | null, opts?: Opts): Promise<Fault | null>;   // one write transaction: the session, versions new or changed since `last`, deletes for the dropped
+// phase 2: stores `session` (the Session, its docs without `versions`) and `versions` (one record per version, key `[id, n]`).
+export function load(opts?: Opts): Promise<Session | Fault | null>;                    // one read transaction: get the session, getAll the versions
+export function save(all: Session, last: Session | null, opts?: Opts): Promise<Fault | null>;   // one write transaction: the session, versions new or changed since `last`, deletes for the dropped
 // phase 6a
-export function spare(opts?: Opts): Promise<Doc | Fault | null>;
+export function spare(opts?: Opts): Promise<Doc | Fault | null>;       // the last closed file
 export function swap(doc: Doc, opts?: Opts): Promise<Fault | null>;
 
 // web/src/render.ts         pure
-export function render(text: string, opts?: { images?: boolean; views?: Record<string, View> }): string;   // html, blocks carry data-line
+export function render(text: string, opts?: { images?: boolean; views?: Record<string, View>; link?: (href: string) => string | null }): string;
+// html, blocks carry data-line; link is phase 3c: an href to a file name, or null when it is not in the session
 export type View = (body: string, line: number) => string;      // a fenced block by info string, reserved for live blocks
 
 // web/src/save.ts           effect
@@ -310,8 +325,8 @@ export function dial(url: string, secret: string, on: (m: Signal | Request) => v
 
 // web/src/serve.ts          pure
 export interface Wait { id: string; until: number }
-export function serve(doc: Doc, req: Request, ctx: Ctx, room: string): { doc: Doc; events: Event[]; answer: Answer | null };
-export function flush(doc: Doc, waits: Wait[], now: number, room: string): { answers: Answer[]; waits: Wait[] };
+export function serve(all: Session, req: Request, ctx: Ctx, room: string): { all: Session; events: Event[]; answer: Answer | null };
+export function flush(all: Session, waits: Wait[], now: number, room: string): { answers: Answer[]; waits: Wait[] };
 
 // web/src/link.ts           pure step, effectful run
 export function step(state: Link, event: Signal): [Link, Cmd[]];
@@ -420,6 +435,10 @@ Imported from `src/core`, by relative path, nothing else:
 - If it fails: name the browser and the defect, and price a PDF library for that case only.
 
 ### Spike 6: storage, redefined
+
+- Added for several files, not run: load a session of 20 files with 51 versions of 20 kB each (about 20 MB) in one read.
+  Pass: under 300 ms in Chrome, Safari and Firefox.
+  On a fail, a file's versions load by key range when it first comes to the front.
 
 Source: `research/web-storage.md`, scripts and raw results in `research/web-lab/storage/`.
 
@@ -606,6 +625,14 @@ Edit the formatted page, and never lose an earlier text.
 
 Brief:
 
+- Several files, the model only (spec, Files and tabs).
+  - `wire.ts` gets `Session`, `Doc` gets `id` and `news` and loses the event fields, as in Seams.
+  - `apply` takes the session and a file id.
+  - The store `versions` is keyed `[id, n]`.
+    The database version is bumped here anyway, and the old store is cleared, no migration.
+  - A file's name keeps its extension: `read` in `App.tsx` stops stripping it, and the download uses the name as it is.
+  - The local type `Session` in `App.tsx` gets another name, since `wire.ts` now owns that word.
+  - The screen still shows one file, and opening another still replaces it, until phase 3c.
 - Direction decided by the owner: edit the formatted page.
   The library is the owner's pick between two measured routes, and this phase does not start until it is made.
 - The editor sits behind one seam, `editor.ts`: text in, text and line-mapped changes out.
@@ -672,6 +699,9 @@ Files:
 
 Tests first:
 
+- [ ] `save` then `load` keeps the versions of two files apart under the `[id, n]` key (fake IndexedDB).
+- [ ] An op for an unknown file id is a Fault and changes nothing.
+- [ ] Events from ops on two files share one rising `seq`, and each names its file.
 - `versions.test.ts`, one case per rule:
   - an edit at the tip, same author, unnamed, 59 s later, is amended and the count is unchanged.
   - the same at 61 s is appended.
@@ -970,6 +1000,13 @@ Paste one line, the agent answers comments and rewrites the document, and every 
 
 Brief:
 
+- Several files (spec, Files and tabs, Agent contract).
+  - `route.ts` reads `?file=<name>`, and a missing name is fine only with one file.
+  - `GET /files` is the sixth call, and the room root ends with the same list.
+  - `PUT /doc?file=<new name>` adds a file, 201.
+  - Every event in a `wait` answer carries the file's name.
+  - `agent.txt` gets the two lines.
+  - `relay/` is not touched: it forwards the path and query as they are.
 - Read the spec's Agent interface, the instructions draft, Versions (agent rewrites, liveness) and Evidence for the wait loop.
 - One agent per room, one cursor, five calls, no more.
 - `serve` is pure: a request and a doc in, a doc and an answer out.
@@ -1022,6 +1059,10 @@ Calls, as `route` maps them:
 
 Tests first:
 
+- [ ] Table: `?file=` for a known name, an unknown name (404 with the list hint), a name with a slash, a name with `%20`, no name with one file, no name with two files (400 listing both).
+- [ ] `PUT /doc?file=new.md` on a session of 20 files is 409 and adds nothing.
+- [ ] A `wait` answer after edits to two files names each event's file.
+- [ ] A reply by thread id lands in the right file with no `file` given.
 - `link.test.ts`: one case per transition of the connection, backoff 1, 2, 4 … capped at 30 s with jitter passed in, no real timer.
 - `route.test.ts`: each call above, plus a `for` that is not a number, a `base` that is not a number, an empty body on a write, an unknown path, and the cut calls (`GET /threads`, `POST /threads?line=3`) answering 404.
 - `serve.test.ts`, against docs built with `apply`:
@@ -1049,6 +1090,8 @@ Tests first:
 
 Accept:
 
+- [ ] With two files open, a live agent given only the prompt fetches the right file by name in 5 of 5 runs (spike 7's harness, not measured yet).
+- [ ] An agent write to the background file shows the mark on its tab, and opening it shows the banner.
 - [ ] `curl <room URL>` prints the instructions with the URL, the name, the version and the open thread count filled in.
 - [ ] Paste the one-line prompt into Claude Code and into Codex CLI: a comment in the tab gets a reply in its thread with no further typing in the terminal.
 - [ ] A comment made while the agent is replying is in the very next answer.
@@ -1100,6 +1143,8 @@ Two small parts.
 
 Brief:
 
+- The bundle is the whole session: every file with its versions and threads, minus `secret`.
+  The spare record holds the last closed file (phase 3c).
 - The bundle is the session record without `secret`, as `<name>.bundle.json`.
 - Import goes through `record` from `parse.ts`, which already rejects a bad shape.
 - Loss guards live here too, because the document exists only in this browser.
@@ -1209,6 +1254,66 @@ Review:
 - Sibling sweep: every other paste path (the first paste, a dropped file) goes through the same size cap.
   Every place pasted text reaches the DOM is text, not HTML.
 
+## Phase 3c: files and tabs
+
+Wave C, after 3b and before 6a.
+The model is already there from phase 2, so this phase is the surface.
+
+Brief:
+
+- Read the spec's "Files and tabs" and `.github/specs/web-design.md`, "Tabs" and "Marks".
+- The session already holds `docs` and `front`.
+  This phase lets it hold more than one.
+- Nothing here talks to the relay.
+  The agent's `?file=` is phase 5.
+
+Files:
+
+- `web/src/links.ts` (new, pure): `resolve(from, href)`, `slug(text)`, `unique(names, name)`.
+- `web/src/Tabs.tsx`, `tabs.css` (new): the strip, the mark, the Add chip.
+- `web/src/render.ts`: the `link` option, `data-file`, `data-hash`, `data-slug`, the plain span for a miss.
+- `web/src/apply.ts`: the ops `open`, `close`, `rename`, `front`, and `news` counted for agent ops on a file not in front.
+- `web/src/App.tsx`: open adds, the picker takes many, a drop takes many files or a folder, the link click, the two keys, the window title.
+- `web/src/Menu.tsx`: Rename, Close file, "Bring back".
+- `web/src/keys.ts`: `[`, `]`, `1` to `9`.
+- `web/src/db.ts`: the spare record holds the last closed file.
+
+Tests first:
+
+- [ ] Table: `resolve` for `other.md`, `./other.md`, `dir/other.md`, `../a.md` from `dir/b.md`, `other.md#h`, `#h`, `%20` in a name, a link with a scheme, a link starting with `/`, a link above the root.
+- [ ] Table: `slug` for plain words, punctuation, a repeat, an empty heading, non-Latin letters.
+- [ ] Table: `unique` gives `plan-2.md`, then `plan-3.md`, and keeps the directory.
+- [ ] `render` with a link function: a match carries `data-file`, a miss is a span and holds no `href`.
+- [ ] The attack fixture still leaves nothing live with the link option on.
+- [ ] `apply` `open` past 20 files is a Fault and changes nothing.
+- [ ] `apply` `rename` to a taken name is a Fault.
+- [ ] `apply` `close` removes the file's versions and its events stay deliverable with the old name.
+- [ ] An agent `put` on a background file raises its `news` by one, on the front file by none.
+- [ ] `front` sets `news` to 0.
+- [ ] Property, seeded: after any run of `open`, `close`, `rename`, names are unique and `front` names a file or the session is empty.
+- [ ] `save` then `load` gives back two files with their versions apart (fake IndexedDB).
+
+Accept:
+
+- [ ] Dropping a folder of 5 markdown files shows 5 tabs, in a real browser.
+- [ ] A click on `[x](other.md#usage)` brings `other.md` to the front and the heading into view.
+- [ ] A link to a file not in the session is muted text and cannot be clicked.
+- [ ] With one file there is no strip, and the page looks as before.
+- [ ] 20 tabs at 360 px wide: the strip scrolls, the page does not, the front tab is in view.
+- [ ] The mark appears without moving any tab, measured: the tab's box is the same before and after.
+- [ ] Reduced motion: the mark appears with no fade.
+- [ ] No one-sided border, no weight change on hover, in `tabs.css`.
+- [ ] Switching between two 200 kB files takes under 100 ms (assumed target, measure and report).
+- [ ] The strip, `links.ts` and the ops add at most 2 kB gzip to the first load (assumed target, report the figure).
+- [ ] Outcome: 3 of 3 people shown a session with a mark on a background tab open that tab without being told (the owner runs it).
+
+Out of scope: reorder, an overflow menu, images between files, printing every file, the agent's `?file=`.
+
+Review:
+
+- Read as the reviewer of phase 2: is the session still changed only through `apply`?
+- Sibling sweep: every place that used "the document" and now means "the file in front" (`save`, `print`, the title, the banner, the copy-out loop).
+
 ## Live blocks (unscheduled, not in v1)
 
 - Source: `research/web-lab/blocks/REPORT.md`, measured in headless Chromium only.
@@ -1274,3 +1379,13 @@ One entry per phase, added by the orchestrator: date, phase, commit, first load 
   - first load gzip: 53.5 kB
   - tests: 75
   - note: committed after two review passes
+- 2026-11-16, phase 1 fix
+  - commit: `840d6f3`
+  - tests: 76
+  - note: raster `data:` images show without asking, as the spec says
+- 2026-11-16, phase 4
+  - commit: `c57f4a8`
+  - bundle gzip: 2.73 KiB
+  - tests: 43, smoke 18 of 18 on local `wrangler dev`
+  - lines: 260 in `relay/src` without tests, over the 200 target
+  - note: built by Opus, reviewed by Fable, three must-fixes applied; not deployed, spike 4 open

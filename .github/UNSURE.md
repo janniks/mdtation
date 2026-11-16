@@ -288,3 +288,24 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] `Scroll behavior` covers `j`, `k`, arrows and the wheel; `ctrl+e`, `ctrl+y` always do the other step
   - alternative: the setting covers the wheel only; or separate settings for keys and wheel
   - why: one setting, and both steps stay reachable in either mode.
+
+## 2026-11-16 — .github/specs/web-DRAFT.md (relay, files and tabs)
+
+- [ ] "Multiple files with tabs" is read as the web app only
+  - alternative: the terminal tool as well
+  - why: the request came in the middle of the web work.
+- [ ] Files and tabs sit in v1 as phase 3c; the multi-file model lands in phase 2
+  - alternative: after v1
+  - why: `apply` and the event shape run through four phases, so changing them later touches every call site.
+- [ ] The other forks of the files design are listed in the spec under "Forks, decided here while unsure"
+  - alternative: each has one there
+  - why: fourteen forks, kept in one place.
+- [ ] The relay keeps its three known limits (rate count resets on idle, unproven sockets stay open, chunked bodies read whole)
+  - alternative: stored counters, a proof timeout, a capped stream read
+  - why: each fix costs state or keeps the room awake; decide on a deployed Worker.
+- [ ] The relay is 260 source lines against a 200 target
+  - alternative: drop answer-frame validation
+  - why: validation stops header injection through the tab's answers.
+- [ ] Raster `data:` images load without consent, and a link to one is allowed
+  - alternative: chips for all images until allowed
+  - why: they contact nobody; svg stays blocked.

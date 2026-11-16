@@ -116,6 +116,7 @@ Base: `https://<relay>/r/<token>`.
 The paradigm is mdtation's, the shape is HTTP.
 
 One agent per room, one cursor, five calls.
+With several files a call adds `?file=<name>`, and a sixth call lists them (Files and tabs).
 
 - `GET /` (the room URL itself)
   - does: the instructions, with the current state at the end
@@ -397,17 +398,17 @@ Kept compatible for later:
 
 ## Storage
 
-One document at a time.
+Several files in one session (Files and tabs).
 
 - the session
   - where: IndexedDB, store `session`, one record
-  - shape: `{ v, name, text, file, spots, head, kept, events, seq, seen, sent, saved, secret }`, without the versions
+  - shape: `{ v, docs, front, events, seq, seen, sent, secret }`, each entry of `docs` being `{ id, name, text, file, spots, head, kept, served, saved, images, news }`, without the versions
 - the versions
-  - where: IndexedDB, store `versions`, one record per version, key `n`
+  - where: IndexedDB, store `versions`, one record per version, key `[id, n]` (the file's id, then the version number)
   - shape: `{ n, at, by, name?, from?, began, text }`, whole text
 - the previous session
-  - where: IndexedDB, one spare record, written whole once on replace
-  - shape: the session with its versions
+  - where: IndexedDB, one spare record, written whole once on close
+  - shape: the last closed file with its versions
 - view prefs
   - where: `localStorage`, guarded
   - shape: small json
@@ -435,12 +436,12 @@ One document at a time.
 - Still waits on real Chrome, Safari and Firefox: spike 6 as redefined in the plan (save under 20 ms median and 50 ms worst, `put()` blocking under 5 ms).
 - Not `sessionStorage` or `localStorage`: both cap near 5 MB of text, and fifty whole-text versions of a large document pass that.
 - `file` is what `CommentStore.toJSON()` gives, `spots` is where each thread was made (version and line), `seen` is the one cursor.
-- Opening another document replaces the session, after offering the bundle.
+- Opening another document adds a file to the session.
 - Loss guards, because the document lives only here:
   - `navigator.storage.persist()` is called once a document exists.
     Safari evicts script-written storage after seven days without interaction (reviewer's lookup, not re-checked here).
   - The toolbar says "not exported since last change" until a download or a bundle is made.
-  - Replacing the session moves the old one to the spare record, and "bring back the previous document" restores it.
+  - Closing a file moves it to the spare record, and "Bring back plan.md" restores it.
 - A failed write shows a plain message and keeps the text on screen.
 - Offline: one small hand-written service worker caches the built files, so a reload without network still opens.
   Phase 1 did not build it, phase 6a does.
@@ -803,6 +804,15 @@ Rejected:
 - Local bridge (`mdtation serve`): the user must run something.
 - A mailbox or queue on the relay: it is storage on the operator's side.
 - WebMCP: one browser family only.
+
+Known limits of the relay as built (phase 4, local `wrangler dev` only):
+
+- The rate count lives in memory and resets when the room goes idle for about 10 s, so the real ceiling is 120 calls a burst, not a minute (measured).
+- A socket that never sends a secret stays open; it sleeps at no cost, and a timer would keep the room awake (measured: 200 stayed open).
+- A chunked upload has no declared length, so it is read whole before it is counted (measured).
+- The room reads its token from the object's own name; if production leaves that empty every tab is refused (assumed, filled in locally).
+- The relay answers a tab's close itself; whether production also does, and whether the second answer throws, is unknown.
+- Spike 4 settles all five on a deployed Worker.
 
 ## Security
 
@@ -1235,6 +1245,172 @@ No package has been checked yet, because nothing has been installed by this spec
   - status: by constraint
   - safety: `wrangler` (dev only): check waits on phase 4
 
+## Files and tabs
+
+- Asked by the owner: "add multiple files view w tabs or something in the top, so can interlink files and show updates notification bubble when other file in background editeed etc. copy design language from our other repo, from mdtation worktrees more recent".
+- Assumed: this is about the web app, not the terminal tool.
+- Nothing here is measured.
+  Every number in this section is assumed until the experiments in the plan run.
+
+### Model
+
+- A session holds several files.
+  Each file keeps its own text, versions, comment threads, `served` text, banner state and image consent.
+- One thing is shared by the session: the event log with its one sequence and one cursor, and the room secret.
+  One room, one agent, one open wait, as before.
+- A file has an `id` that never changes and a `name` that can.
+  The id keys storage and events, the name is what people and the agent see.
+- Names are paths as dropped, with their extension: `plan.md`, `notes/api.md`.
+  Phase 1 strips the extension today, and that stops, so a link to `plan.md` finds the file.
+- A paste is named `<title>.md` from its first heading, with slashes replaced, or `untitled.md`.
+- Names are unique in a session.
+  - On a clash the new file gets a number: `plan-2.md`, and a note says so.
+  - A rename to a taken name is refused with one line.
+- Limits (assumed): 1,000,000 characters a file as built, at most 20 files a session.
+  A drop that would pass 20 takes the first ones and says how many were left out.
+- Retention is per file and unchanged: named versions plus 50 unnamed.
+- Thread ids are unique in the session, so a reply needs no file name.
+
+### Opening and closing
+
+- Paste, drop or pick adds a file, and it comes to the front.
+  Nothing is replaced, so the "Replace this document?" question goes away.
+- Several files at once: the picker takes many, and a drop takes many files or a folder.
+  Only markdown and text files are taken from a folder, the rest are counted in one note.
+  Folder reading uses the entries API of drag and drop (assumed to work in Chrome, Safari and Firefox, not checked).
+- Rename and Close file are menu items that act on the file in front.
+- Closing a file removes its versions and threads.
+  It moves to the spare record first, so "Bring back plan.md" works once.
+  The spare record was built for the replaced document and now holds the last closed file.
+- Closing the last file returns to the empty state.
+- Reorder: out.
+  Tabs stay in the order the files were added.
+
+### Links between files
+
+- A relative link in a document switches tabs.
+  `[x](other.md)`, `[x](other.md#heading)`, `[x](./dir/other.md)` and `[x](../a.md)` resolve against the path of the file they are in.
+- With a heading, the page scrolls to it after the switch.
+  `[x](#heading)` scrolls inside the same file.
+- A heading's slug: lower case, punctuation dropped, spaces to hyphens, a repeat gets `-1`.
+  This follows GitHub's rule as remembered (assumed), and a table test pins ours.
+- A link to a file that is not in the session renders as plain text in the muted colour, with the title "not in this session".
+  It is not a link, so nothing navigates away.
+- Today a relative link is a real link that would leave the app.
+  That is a defect of phase 1 as built, small, and fixed by this.
+- What changes in `render.ts`: it takes one more option, a function from an href to a file or nothing.
+  A match gets `data-file` and `data-hash`, a miss becomes the plain span, headings get `data-slug`.
+  The renderer still knows nothing about the session.
+- The page handles the click in one listener: bring the file to the front, then scroll.
+- Relative images between files: out.
+  A session holds text files only, so a relative image stays its alt text, as built.
+- The agent sees the links as it wrote them, since the stored form is unchanged.
+
+### Tabs
+
+- A strip of its own under the toolbar, on the paper, no box.
+  It shows from the second file on, so a one-file session looks as it does today.
+- The look is taken from the newest tab strip in the `design/website-studies` worktree (`site/app/oss.tsx`, 2026-11-10), see the design brief, "Tabs".
+- One full-round track at 4% ink, and each tab a small pill in it with the file's name and at most one more thing, the mark.
+- In front: the page colour with the small shadow, a still thumb that does not slide.
+  Others: muted text that moves to the text colour on hover in 200 ms.
+  Weight never changes, nothing grows.
+- No close button and no rename field on the tab.
+  Both are in the menu, which keeps a tab at one or two things.
+- The last pill is "Add", which opens the picker.
+- Many files: the strip scrolls sideways and never wraps, and the tab in front is scrolled into view.
+  No overflow menu until someone needs one.
+- Keyboard:
+  - `[` and `]` go to the previous and next file when not typing.
+  - `1` to `9` jump to a file when not typing.
+  - The strip is a tab list: arrow keys move, Enter and Space choose.
+  - Browsers keep Ctrl+Tab and Cmd+1 for themselves, so those are not used.
+  - Switching while the caret is in the editor: open, it depends on the editor picked.
+- The scroll position of each file is kept while the tab is open in memory, not stored.
+- The window title is the title of the file in front.
+- Print and PDF: the file in front only.
+- Download markdown: the file in front.
+  The bundle holds the whole session, every file with its history and threads.
+
+### Updates in the background
+
+- When the agent writes a version of a file that is not in front, or replies in one of its threads, that file's tab gets a mark.
+- The mark is a still count in a small full-round pill at the tab's top right corner: agent blue fill, page-colour text, as the "new lines" pill of the site's terminal mock (`site/app/study/story/story.css`, lines 105 to 114).
+  It sits over the corner, so the tab's width never changes.
+  It fades in over 200 ms and then does not move.
+  No pulse, no dot that blinks.
+  Past 9 it reads "9+".
+- What counts: one for each agent version, one for each agent reply.
+  The person's own edits never count.
+- The count clears when the file comes to the front.
+- Coming to the front also plays the change glow on the blocks the agent changed since the file was last in front, once.
+- The banner is separate and stays per file.
+  The mark says "look here", the banner says "decide": opening the tab clears the mark, and the banner (blocks changed, Show changes, Keep, Revert) stays until Keep or Revert.
+- The count is stored with the file, so a reload keeps it.
+
+### Agent contract
+
+- One room for the session, not one per file.
+- A call names its file with `?file=<name>`: `GET /doc?file=notes/api.md`, `PUT /doc?file=plan.md`.
+- With one file in the session the name can be left out, so the one-file contract is unchanged.
+- With several files and no name: 400 and one plain line that lists the names.
+- A sixth call, `GET /files`: json, each file's name and version.
+  The room root prints the same list at its end.
+- `PUT /doc?file=<new name>` adds a file by the agent, 201.
+  Past 20 files it is 409 with one line.
+  The agent cannot rename or close a file.
+- `POST /threads/<id>` is unchanged, the id finds its file.
+- Every event in a `wait` answer carries `file`, the name at the time it is sent.
+- A renamed or closed file answers 404 with one line pointing at `GET /files`.
+- The relay needs no change: it forwards the method, path, query and body as they are (read in `relay/src/worker.ts` and `room.ts`, not run).
+  The limits stay per call, 1 MB a body.
+- `agent.txt` gets two lines: this room may hold several files, list them with `GET /files` and name one with `?file=`.
+  Whether agents follow them is not measured.
+- The copy-out loop for chat apps stays on the file in front.
+
+### Forks, decided here while unsure
+
+- One event log for the session, files without their own.
+  - Alternative: each file keeps its own log and cursor, and the tab merges them for `wait`.
+  - Why: one room and one agent already mean one cursor, and `next` stays one number.
+- An `id` beside the name.
+  - Alternative: the name is the key, and a rename rewrites every version record.
+  - Why: a rename is one write, and events never point at a stale name.
+- A name clash gets a number.
+  - Alternative: a dropped file with a known name becomes a new version of that file.
+  - Why: one rule for paste and drop, and nothing is ever overwritten by accident.
+- `?file=` in the query.
+  - Alternative: a path segment, `/files/<name>/doc`.
+  - Why: the five calls keep their paths, a name with slashes needs no special case, and one file needs nothing.
+- No name with several files is an error.
+  - Alternative: it means the file in front.
+  - Why: the person can switch tabs between the agent's fetch and its write.
+- The agent can add a file.
+  - Alternative: only the person adds files.
+  - Why: an agent splitting a plan into linked files is the use the owner named, and `PUT` already exists.
+  - Risk: a mistyped name makes a stray file instead of a 404.
+- Close and Rename in the menu.
+  - Alternative: a close button on each tab, shown on hover in reserved space, and rename by double click.
+  - Why: a tab stays one or two things, and there is no hover-only control on touch.
+- The strip scrolls.
+  - Alternative: an overflow menu listing every file.
+  - Why: less code, and 20 is the cap.
+- A stored count per file.
+  - Alternative: derive it from the events or from `kept`.
+  - Why: events are trimmed at the agent's cursor, and `kept` knows versions but not replies.
+- The tabs strip hides with one file.
+  - Alternative: always shown.
+  - Why: the one-file case is the common one and keeps today's look.
+- All versions of all files load at the start.
+  - Alternative: load a file's versions when it first comes to the front, by key range.
+  - Why: one read, less state; the plan's experiment says when to switch.
+- Print is the file in front.
+  - Alternative: all files in one PDF with page breaks.
+  - Why: the default the coordinator gave, and the smallest change.
+- Relative images between files are out.
+  - Alternative: take image files from a dropped folder and store them as blobs.
+  - Why: a second kind of stored thing, a size problem, and nothing in the loop needs it yet.
+
 ## Live blocks, after v1
 
 - Source: `research/web-lab/blocks/REPORT.md`, measured in headless Chromium only, median of 7 loads.
@@ -1427,7 +1603,7 @@ Out, on purpose:
 4. Version limits?
    Default: bursts close after 60 seconds of quiet, 5 minutes in all or 2,000 changed characters, every checkpoint kept, newest 50 unnamed kept, the paste and the last human version before an agent version always kept.
 5. One document at a time?
-   Default: yes, a new one replaces the session after offering the bundle.
+   Answered by the owner: several files with tabs (Files and tabs).
 6. Shell agents or chat apps first?
    Answered by building both: the copy-out loop is in v1 and needs no relay, the relay path follows.
    Still the owner's call: which of the two the first screen leads with.
@@ -1468,6 +1644,20 @@ Out, on purpose:
 18. Live blocks: the consent wording, and does a block changed by the agent stay paused until the person runs it?
    Undecided.
    Anyone with the room link can write a script or a source into the document.
+19. Files and tabs: in v1, or right after?
+   Default: in v1, the model in phase 2, the tabs as phase 3c, the agent's `?file=` in phase 5.
+20. Files and tabs: is "tabs" the web app, as assumed, or the terminal tool as well?
+   Default: the web app only.
+21. Files and tabs: may the agent add a file with `PUT /doc?file=<new name>`?
+   Default: yes, never rename or close.
+22. Files and tabs: how many files, and should a dropped file with a known name replace it as a new version?
+   Default: 20 files, and a clash gets a number.
+23. Files and tabs: is the mark a count, as the "bubble" suggests, or a still dot?
+   Default: a count, still, in agent blue, cleared on view.
+24. Files and tabs: close and rename in the menu, or on the tab?
+   Default: in the menu.
+25. Files and tabs: should PDF print every file, and should images in a dropped folder be kept?
+   Default: no to both.
 
 ## Evidence for the wait loop
 
