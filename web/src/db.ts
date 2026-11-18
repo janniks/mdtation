@@ -1,4 +1,4 @@
-import { record } from "./parse.ts";
+import { record, type Loaded } from "./parse.ts";
 import { Fault, type Session, type Version } from "./wire.ts";
 
 interface Opts {
@@ -62,8 +62,8 @@ function open(opts: Opts): Promise<IDBDatabase | Fault> {
   return conn;
 }
 
-/** Gives each stored file its version rows, so `record` checks the whole session at once. */
-function join(session: unknown, rows: unknown[]): unknown {
+/** Gives each stored file its version rows and the spare back, so `record` checks the whole session at once. */
+function join(session: unknown, rows: unknown[], spare: unknown): unknown {
   if (
     typeof session !== "object" ||
     session === null ||
@@ -81,22 +81,23 @@ function join(session: unknown, rows: unknown[]): unknown {
     );
     return { ...doc, versions };
   });
-  return { ...session, docs };
+  return spare === undefined ? { ...session, docs } : { ...session, docs, spare };
 }
 
 /** One read transaction: the session and every version. */
-export async function load(opts: Opts = {}): Promise<Session | Fault | null> {
+export async function load(opts: Opts = {}): Promise<Loaded | Fault | null> {
   const db = await open(opts);
   if (db instanceof Fault) {
     return db;
   }
-  return attempt<Session | Fault | null>((done) => {
+  return attempt<Loaded | Fault | null>((done) => {
     const tx = db.transaction(["session", "versions"]);
     const session = tx.objectStore("session").get("session");
+    const spare = tx.objectStore("session").get("spare");
     const rows = tx.objectStore("versions").getAll();
     tx.addEventListener("complete", () => {
       const raw: unknown = session.result;
-      done(raw === undefined ? null : record(join(raw, rows.result)));
+      done(raw === undefined ? null : record(join(raw, rows.result, spare.result)));
     });
     tx.addEventListener("error", () => done(fault(tx.error, "cannot read")));
     tx.addEventListener("abort", () => done(fault(tx.error, "read aborted")));
@@ -106,6 +107,7 @@ export async function load(opts: Opts = {}): Promise<Session | Fault | null> {
 /**
  * One write transaction: the session without versions, the versions new or changed since `last`, and deletes for the dropped.
  * Versions are never changed in place, so a changed one is a different object. With no `last`, every version is written again.
+ * The spare, the last closed file, is one whole record under its own key, written only when it changes.
  */
 export async function save(
   all: Session,
@@ -135,8 +137,17 @@ export async function save(
         store.delete([doc.id, v.n]);
       }
     }
-    const docs = all.docs.map(({ versions: _, ...rest }) => rest);
-    tx.objectStore("session").put({ ...all, docs }, "session");
+    const { spare, ...rest } = all;
+    const docs = all.docs.map(({ versions: _, ...doc }) => doc);
+    const session = tx.objectStore("session");
+    session.put({ ...rest, docs }, "session");
+    const moved = !last || spare !== last.spare;
+    if (moved && spare) {
+      session.put(spare, "spare");
+    }
+    if (moved && !spare) {
+      session.delete("spare");
+    }
     tx.addEventListener("complete", () => done(null));
     tx.addEventListener("error", () => done(fault(tx.error, "cannot write")));
     tx.addEventListener("abort", () => done(fault(tx.error, "write aborted")));

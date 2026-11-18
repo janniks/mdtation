@@ -58,7 +58,7 @@ test("save then load returns an equal session, versions in order", async () => {
   const opts = { idb: new IDBFactory() };
   const all = two();
   assert.equal(await save(all, null, opts), null);
-  assert.deepEqual(await load(opts), all);
+  assert.deepEqual(await load(opts), { all, lost: [] });
 });
 
 test("save then load keeps the versions of two files apart under the [id, n] key", async () => {
@@ -67,7 +67,7 @@ test("save then load keeps the versions of two files apart under the [id, n] key
   const out = await load(opts);
   assert.ok(out && !(out instanceof Fault));
   assert.deepEqual(
-    out.docs.map((d) => [d.name, d.versions.map((v) => v.text)]),
+    out.all.docs.map((d) => [d.name, d.versions.map((v) => v.text)]),
     [
       ["plan.md", ["a\n", "b\n", "c\n"]],
       ["notes.md", ["n\n"]],
@@ -83,7 +83,7 @@ test("a second save after one edit writes one version record and the session", a
   assert.deepEqual(await puts(() => save(next, first, opts)), ["versions", "session"]);
   const out = await load(opts);
   assert.ok(out && !(out instanceof Fault));
-  assert.equal(out.docs[0]?.versions.length, 4);
+  assert.equal(out.all.docs[0]?.versions.length, 4);
 });
 
 test("an amended version is written again, and nothing else", async () => {
@@ -110,7 +110,7 @@ test("a version dropped by retention is deleted from the store", async () => {
   const out = await load(opts);
   assert.ok(out && !(out instanceof Fault));
   assert.deepEqual(
-    out.docs[0]?.versions.map((v) => v.n),
+    out.all.docs[0]?.versions.map((v) => v.n),
     [1, 3],
   );
 });
@@ -121,7 +121,7 @@ test("a file gone from the session takes its versions with it", async () => {
   await save(first, null, opts);
   const fresh = run(blank, "", { op: "open", name: "new.md", text: "x\n" }, 9);
   await save(fresh, first, opts);
-  assert.deepEqual(await load(opts), fresh);
+  assert.deepEqual(await load(opts), { all: fresh, lost: [] });
 });
 
 test("a database left by phase 1 opens empty, with no error", async () => {
@@ -141,7 +141,7 @@ test("a database left by phase 1 opens empty, with no error", async () => {
   assert.equal(await save(two(), null, opts), null);
 });
 
-test("a session whose head names a missing version loads as a fault, not a broken document", async () => {
+test("a file whose head names a missing version is left out, not a broken document, and the other file loads", async () => {
   const opts = { idb: new IDBFactory() };
   await save(two(), null, opts);
   const db = await raw(opts.idb);
@@ -152,8 +152,12 @@ test("a session whose head names a missing version loads as a fault, not a broke
   });
   db.close();
   const out = await load(opts);
-  assert.ok(out instanceof Fault);
-  assert.match(out.message, /head/);
+  assert.ok(out && !(out instanceof Fault));
+  assert.deepEqual(
+    out.all.docs.map((d) => d.name),
+    ["notes.md"],
+  );
+  assert.match(out.lost.join(" "), /head/);
 });
 
 test("a database without the stores loads and saves as faults, not throws", async () => {
@@ -161,4 +165,49 @@ test("a database without the stores loads and saves as faults, not throws", asyn
   (await raw(opts.idb, 2)).close();
   assert.ok((await load(opts)) instanceof Fault);
   assert.ok((await save(two(), null, opts)) instanceof Fault);
+});
+
+test("a closed file is stored whole under its own key, and comes back after a load", async () => {
+  const opts = { idb: new IDBFactory() };
+  const first = two();
+  await save(first, null, opts);
+  const closed = run(first, "f1", { op: "close" }, 5);
+  assert.deepEqual(await puts(() => save(closed, first, opts)), ["session", "session"]);
+  assert.deepEqual(await load(opts), { all: closed, lost: [] });
+  const db = await raw(opts.idb);
+  const rows = await new Promise<unknown[]>((done) => {
+    const req = db.transaction("versions").objectStore("versions").getAll();
+    req.addEventListener("success", () => done(req.result));
+  });
+  db.close();
+  assert.deepEqual(
+    rows.map((r) => (typeof r === "object" && r !== null && "id" in r ? r.id : null)),
+    ["f4"],
+  );
+});
+
+test("a save that leaves the spare alone does not write it again", async () => {
+  const opts = { idb: new IDBFactory() };
+  const closed = run(two(), "f1", { op: "close" }, 5);
+  await save(closed, null, opts);
+  const next = run(closed, "f4", { op: "put", text: "m\n" }, 6);
+  assert.deepEqual(await puts(() => save(next, closed, opts)), ["versions", "session"]);
+});
+
+test("bringing a file back stores its versions again and empties the spare", async () => {
+  const opts = { idb: new IDBFactory() };
+  const closed = run(two(), "f1", { op: "close" }, 5);
+  await save(closed, null, opts);
+  const back = run(closed, "", { op: "back" }, 6);
+  await save(back, closed, opts);
+  const out = await load(opts);
+  assert.ok(out && !(out instanceof Fault));
+  assert.equal(out.all.spare, undefined);
+  assert.deepEqual(
+    out.all.docs.map((d) => [d.name, d.versions.length]),
+    [
+      ["notes.md", 1],
+      ["plan.md", 3],
+    ],
+  );
 });

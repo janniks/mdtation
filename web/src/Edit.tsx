@@ -16,8 +16,6 @@ export function Edit(props: Props) {
   // The editor is made once, so its callback reads the newest props through this.
   const latest = useRef(props);
   latest.current = props;
-  // The text the editor last sent: coming back as a prop, it is the editor's own and is not set again.
-  const sent = useRef<string | null>(null);
 
   useEffect(() => {
     const el = host.current;
@@ -27,10 +25,7 @@ export function Edit(props: Props) {
     const gone = { now: false };
     import("./editor.ts")
       .then(({ mount }) =>
-        mount(el, latest.current.text, (text) => {
-          sent.current = text;
-          latest.current.act({ op: "edit", text });
-        }),
+        mount(el, latest.current.text, (text) => latest.current.act({ op: "edit", text })),
       )
       .catch(
         (err: unknown) =>
@@ -56,10 +51,9 @@ export function Edit(props: Props) {
   }, []);
 
   // Layout, not a plain effect: an outside rewrite lands before the next key, never after it.
+  // The editor sets only a text that differs from its own, so its own edits coming back change nothing.
   useLayoutEffect(() => {
-    if (props.text !== sent.current) {
-      editor.current?.set(props.text);
-    }
+    editor.current?.set(props.text);
   }, [props.text]);
 
   return <main ref={host} class="mt-doc mt-edit" />;

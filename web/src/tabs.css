@@ -1,0 +1,141 @@
+/* The file strip: one full-round track at 4% ink that scrolls sideways, pill tabs, a still thumb (web-design.md, Tabs and Marks). */
+.mt-files {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: var(--column);
+  margin: 0 auto 4px;
+}
+
+.mt-track {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--soft);
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.mt-track::-webkit-scrollbar {
+  display: none;
+}
+
+.mt-tab {
+  position: relative;
+  flex: none;
+  height: 26px;
+  max-width: 18em;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--small);
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--fast) var(--ease);
+}
+
+.mt-tab:hover,
+.mt-tab[aria-selected="true"] {
+  color: var(--foreground);
+}
+
+.mt-tab[aria-selected="true"] {
+  background: light-dark(
+    var(--background),
+    color-mix(in oklab, var(--foreground) 12%, var(--background))
+  );
+  box-shadow: 0 1px 2px rgba(20, 22, 28, 0.08);
+}
+
+.mt-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.mt-name {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* On the pill's top corner, inside the track, so it reads as this tab's and the tab keeps its width; fades in once and then holds still. */
+.mt-news {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3.5px;
+  border-radius: 999px;
+  background: var(--doc-link);
+  color: var(--doc-page);
+  font: 600 9px/13px var(--sans);
+  text-align: center;
+  pointer-events: none;
+  animation: mt-show var(--fast) var(--ease) both;
+}
+
+@keyframes mt-show {
+  from {
+    opacity: 0;
+  }
+}
+
+.mt-add {
+  flex: none;
+}
+
+/* A link to a file that is not in the session: muted text, nothing to click. */
+.mt-doc .mt-miss {
+  color: var(--doc-muted);
+}
+
+@media print {
+  .mt-files {
+    display: none !important;
+  }
+}
+
+/* Long file names in the menu stop short instead of widening it. */
+.mt-menu .mt-label {
+  max-width: 260px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mt-rename form {
+  display: grid;
+  gap: 8px;
+  width: min(360px, 80vw);
+}
+
+.mt-rename input {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r10);
+  background: var(--soft);
+  color: var(--foreground);
+  font: var(--small) var(--sans);
+}
+
+/* Room for one line, kept whether or not there is an error, so nothing moves. */
+.mt-rename .mt-error {
+  min-height: 1.6em;
+  margin: 0;
+  color: var(--doc-gone);
+  font-size: var(--small);
+}
+
+.mt-rename .mt-row-end {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

@@ -209,6 +209,21 @@ for (const [label, cursor, want] of folds) {
   });
 }
 
+test("an amend after an archive and a revive is its own edit, so no later event keeps the old text", () => {
+  const all = run(commented(), [
+    [{ op: "archive", id: "you1000-1" }, ctx(2 * S)],
+    [{ op: "revive", id: "you1000-1" }, ctx(3 * S)],
+    [{ op: "amend", id: "you1000-1", text: "far too soft" }, ctx(4 * S)],
+  ]);
+  const whats = all.events.map((e) => (e.event === "comment" ? [e.what, e.text] : []));
+  assert.deepEqual(whats, [
+    ["new", "too soft"],
+    ["archive", "too soft"],
+    ["restore", "too soft"],
+    ["edit", "far too soft"],
+  ]);
+});
+
 test("a fold changes nothing for an agent that already holds the earlier seq in its batch", () => {
   const all = run(paste(V1), [[{ op: "add", text: "one", line: 2 }, ctx(S)]]);
   const batch = fresh(all, "agent").map((e) => e.seq);

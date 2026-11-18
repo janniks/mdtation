@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { within } from "./links.ts";
 import { meta, render } from "./render.ts";
 
 const tour = readFileSync(new URL("../../test/tour.md", import.meta.url), "utf8");
@@ -83,7 +84,7 @@ for (const [label, text] of fronts) {
   test(`front matter with ${label} is hidden and not the title`, () => {
     const out = render(text);
     assert.doesNotMatch(out, /title: x/);
-    assert.match(out, /<h1 data-line="5">Real<\/h1>/);
+    assert.match(out, /<h1 data-line="5" data-slug="real">Real<\/h1>/);
     assert.equal(meta(text).title, "Real");
   });
 }
@@ -240,3 +241,71 @@ for (const [label, text, want] of found) {
     assert.equal(meta(text).pictures, want);
   });
 }
+
+const link = within(["plan.md", "dir/other.md"], "plan.md");
+
+const files: [string, string, string][] = [
+  [
+    "a link to a file of the session carries the file and the heading",
+    "[a](dir/other.md#Usage)",
+    '<a href="#usage" data-file="dir/other.md" data-hash="usage">a</a>',
+  ],
+  [
+    "a heading link in the same file carries the file it is in",
+    "[a](#top)",
+    '<a href="#top" data-file="plan.md" data-hash="top">a</a>',
+  ],
+  [
+    "a link to a file that is not in the session is muted text with no href",
+    "[gone](missing.md)",
+    '<span class="mt-miss" title="not in this session">gone</span>',
+  ],
+  [
+    "a link from the root is muted text too",
+    "[x](/abs.md)",
+    '<span class="mt-miss" title="not in this session">x</span>',
+  ],
+  [
+    "a web link is left as it was",
+    "[a](https://x.dev)",
+    '<a href="https://x.dev" target="_blank" rel="noopener noreferrer">a</a>',
+  ],
+];
+
+for (const [label, text, want] of files) {
+  test(label, () => {
+    assert.ok(render(text, { link }).includes(want), render(text, { link }));
+  });
+}
+
+test("a muted link keeps its inner marks and closes as a span", () => {
+  assert.match(
+    render("[**bold** link](nope.md) after", { link }),
+    /<span class="mt-miss" title="not in this session"><strong>bold<\/strong> link<\/span> after/,
+  );
+});
+
+test("a file name is escaped in its attribute", () => {
+  const odd = within(['a"b<c>.md'], "plan.md");
+  assert.match(render("[x](a%22b%3Cc%3E.md)", { link: odd }), /data-file="a&quot;b&lt;c&gt;.md"/);
+});
+
+test("headings carry their slug, a repeat numbered", () => {
+  const out = render("# Usage\n\n## Usage\n\n### What's `new`?\n");
+  assert.deepEqual(
+    [...out.matchAll(/data-slug="([^"]*)"/g)].map((m) => m[1]),
+    ["usage", "usage-1", "whats-new"],
+  );
+});
+
+test("nothing executable survives from hostile markdown with the link option on", () => {
+  const out = render(`${attack}\n\n[a](javascript:alert(1))\n\n[b](x.md#"><script>)`, {
+    link: within(["x.md"], "plan.md"),
+  });
+  const all = [...out.matchAll(/<[a-z][^>]*>/gi)].map((m) => m[0]);
+  for (const tag of all) {
+    assert.doesNotMatch(tag, /^<(script|iframe|img|svg|style|div|object|embed)\b/i, tag);
+    assert.doesNotMatch(tag, /\son\w+=/i, tag);
+    assert.doesNotMatch(tag, /(href|src)="\s*(javascript|vbscript|data):/i, tag);
+  }
+});

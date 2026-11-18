@@ -1,5 +1,6 @@
 import type { Anchor, Comment } from "../../src/core/comment.ts";
 import { FILES, LIMIT } from "./apply.ts";
+import { tidy, unique } from "./links.ts";
 import { NOTE } from "./threads.ts";
 import { Fault, type Doc, type Event, type Session, type Version } from "./wire.ts";
 
@@ -90,6 +91,7 @@ function event(r: Reader, raw: unknown, path: string): Event {
     by: r.str(x, "by", at),
     file: r.str(x, "file", at),
     version: r.num(x, "version", at),
+    ...(x.gone === undefined ? {} : { gone: r.str(x, "gone", at) }),
   };
   if (x.event === "write") {
     const ranges = r.list(x, "ranges", at).map((pair, i): [number, number] => {
@@ -270,8 +272,25 @@ function doc(r: Reader, raw: unknown, path: string): Doc {
   };
 }
 
-/** The session from storage or a bundle, its docs carrying their versions; a 400 fault names the first bad field. */
-export function record(raw: unknown): Session | Fault {
+/** A loaded session, and why any file in it was left out. */
+export interface Loaded {
+  all: Session;
+  lost: string[];
+}
+
+/** One file, read on its own: a bad one is a fault for that file alone. */
+function own(raw: unknown, path: string): Doc | Fault {
+  const r = reader();
+  const out = doc(r, raw, path);
+  return r.fault() ?? out;
+}
+
+/**
+ * The session from storage or a bundle, its docs carrying their versions; a 400 fault names the first bad field.
+ * A file that does not read is left out and said in `lost`, so one bad file does not cost the rest.
+ * A name an older build stored untidied is tidied, and numbered when that makes it clash.
+ */
+export function record(raw: unknown): Loaded | Fault {
   const r = reader();
   const x = r.obj(raw, "record");
   const shape = r.fault();
@@ -281,17 +300,40 @@ export function record(raw: unknown): Session | Fault {
   if (x.v !== 2) {
     return new Fault(400, "record: v must be 2");
   }
+  const read = r.list(x, "docs", "").map((d, i) => own(d, `docs[${i}]`));
+  const docs = read
+    .flatMap((d) => (d instanceof Fault ? [] : [d]))
+    .reduce<Doc[]>(
+      (out, d) => [
+        ...out,
+        {
+          ...d,
+          name: unique(
+            out.map((o) => o.name),
+            tidy(d.name),
+          ),
+        },
+      ],
+      [],
+    );
+  const spare = x.spare === undefined ? undefined : own(x.spare, "spare");
+  const lost = [...read, spare].flatMap((d) => (d instanceof Fault ? [d.message] : []));
+  const ids = new Set(docs.map((d) => d.id));
+  const front = r.str(x, "front", "");
   const out: Session = {
     v: 2,
-    docs: r.list(x, "docs", "").map((d, i) => doc(r, d, `docs[${i}]`)),
-    front: r.str(x, "front", ""),
+    docs,
+    // The file in front may be the one left out.
+    front: ids.has(front) || lost.length === 0 ? front : (docs[0]?.id ?? ""),
     events: r.list(x, "events", "").map((e, i) => event(r, e, `events[${i}]`)),
     seq: r.num(x, "seq", ""),
     seen: r.num(x, "seen", ""),
     sent: r.num(x, "sent", ""),
     ...(x.secret === undefined ? {} : { secret: r.str(x, "secret", "") }),
+    ...(spare === undefined || spare instanceof Fault
+      ? {}
+      : { spare: { ...spare, name: tidy(spare.name) } }),
   };
-  const ids = new Set(out.docs.map((d) => d.id));
   if (ids.size < out.docs.length) {
     r.bad("docs", "must have distinct ids", null);
   }
@@ -299,9 +341,6 @@ export function record(raw: unknown): Session | Fault {
   const notes = out.docs.flatMap((d) => d.file.comments.map((c) => c.id));
   if (new Set(notes).size < notes.length) {
     r.bad("comments", "must have distinct ids", null);
-  }
-  if (new Set(out.docs.map((d) => d.name)).size < out.docs.length) {
-    r.bad("docs", "must have distinct names", null);
   }
   if (out.docs.length > FILES) {
     r.bad("docs", `must be at most ${FILES}`, null);
@@ -321,5 +360,5 @@ export function record(raw: unknown): Session | Fault {
   if (out.events.some((e, i) => e.seq <= Math.max(out.seen, out.events[i - 1]?.seq ?? 0))) {
     r.bad("events", "must have seqs that rise and are above seen", null);
   }
-  return r.fault() ?? out;
+  return r.fault() ?? { all: out, lost };
 }

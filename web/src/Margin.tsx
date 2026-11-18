@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Card, type Use } from "./Card.tsx";
 import { typing } from "./keys.ts";
+import { useListen } from "./listen.ts";
 import { cycle, group, next, owner } from "./layout.ts";
 import { NOTE, place, state, SURE } from "./threads.ts";
 import type { Doc, Fault, Op, Session } from "./wire.ts";
@@ -269,66 +270,60 @@ export function Margin({ all, doc, act, hold, children }: Props) {
     }
   }
 
+  /** Archives the open thread; a reply typed in it waits, as for any change of card. */
   function archive() {
+    if (busy) {
+      field.current?.focus();
+      return;
+    }
     if (act && thread && !act({ op: "archive", id: thread })) {
       shut();
     }
   }
 
-  // No dependency lists: the listeners are bound again after each render so they see the current state.
-  useEffect(() => {
+  useListen("click", (e) => {
     const sheet = page();
-    if (!sheet) {
+    const target = e.target instanceof Element ? e.target : null;
+    const el = target?.closest<HTMLElement>("[data-line]");
+    // A selection is for copying; `c` makes it a comment.
+    if (getSelection()?.isCollapsed === false) {
       return;
     }
-    function onclick(e: MouseEvent) {
-      const target = e.target instanceof Element ? e.target : null;
-      const el = target?.closest<HTMLElement>("[data-line]");
-      // A selection is for copying; `c` makes it a comment.
-      if (getSelection()?.isCollapsed === false) {
-        return;
-      }
-      if (!el || target?.closest("a, input, button, label, summary")) {
-        return;
-      }
-      visit(Number(el.dataset.line));
+    if (!el || !sheet?.contains(el) || target?.closest("a, input, button, label, summary")) {
+      return;
     }
-    function ondown(e: MouseEvent) {
-      // A click on the page opens what it opens; anywhere else outside the card shuts an empty one.
-      const inside =
-        e.target instanceof Node && (root.current?.contains(e.target) || sheet?.contains(e.target));
-      if (open.tag !== "shut" && !busy && !inside) {
-        shut();
-      }
+    visit(Number(el.dataset.line));
+  });
+
+  useListen("mousedown", (e) => {
+    // A click on the page opens what it opens; anywhere else outside the card shuts an empty one.
+    const inside =
+      e.target instanceof Node && (root.current?.contains(e.target) || page()?.contains(e.target));
+    if (open.tag !== "shut" && !busy && !inside) {
+      shut();
     }
-    function onkey(e: KeyboardEvent) {
-      const quiet = e.metaKey || e.ctrlKey || e.altKey || typing(e.target);
-      if (quiet || !sheet || document.querySelector("dialog[open], :popover-open")) {
-        return;
-      }
-      if (e.key === "Escape" && open.tag !== "shut") {
-        shut();
-        return;
-      }
-      if (e.key === "c" && act) {
-        e.preventDefault();
-        const pick = selected(sheet);
-        start(pick?.line ?? line ?? first(sheet), pick?.quote);
-        return;
-      }
-      if (e.key === "]" || e.key === "[") {
-        e.preventDefault();
-        step(e.key === "]" ? 1 : -1);
-      }
+  });
+
+  useListen("keydown", (e) => {
+    const sheet = page();
+    const quiet = e.metaKey || e.ctrlKey || e.altKey || typing(e.target);
+    if (quiet || !sheet || document.querySelector("dialog[open], :popover-open")) {
+      return;
     }
-    sheet.addEventListener("click", onclick);
-    document.addEventListener("mousedown", ondown);
-    window.addEventListener("keydown", onkey);
-    return () => {
-      sheet.removeEventListener("click", onclick);
-      document.removeEventListener("mousedown", ondown);
-      window.removeEventListener("keydown", onkey);
-    };
+    if (e.key === "Escape" && open.tag !== "shut") {
+      shut();
+      return;
+    }
+    if (e.key === "c" && act) {
+      e.preventDefault();
+      const pick = selected(sheet);
+      start(pick?.line ?? line ?? first(sheet), pick?.quote);
+      return;
+    }
+    if (e.key === "]" || e.key === "[") {
+      e.preventDefault();
+      step(e.key === "]" ? 1 : -1);
+    }
   });
 
   /** Keys inside the card; `e` and Escape stop here, so the page behind does not act on them too. */

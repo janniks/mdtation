@@ -34,6 +34,7 @@ export interface Session {
   seen: number; // the one cursor: last acked seq, events at or below it are trimmed
   sent: number; // last seq delivered in a wait answer
   secret?: string; // set once Connect was pressed, never exported
+  spare?: Doc; // the last closed file, with its versions, for "Bring back"
 }
 
 /** An event as one file's step makes it; `apply` stamps `seq` and `file` on it. */
@@ -51,7 +52,8 @@ export type Fact = { at: number; by: string; version: number } & (
   | { event: "check"; name: string }
 );
 
-export type Event = { seq: number; file: string } & Fact; // file = the Doc's id, sent to the agent as its name
+// file = the Doc's id, sent to the agent as its name; gone = the name it had when it was closed
+export type Event = { seq: number; file: string; gone?: string } & Fact;
 
 export type Op =
   | { op: "edit"; text: string } // a person typing
@@ -71,7 +73,8 @@ export type Op =
   | { op: "open"; name: string; text: string } // adds a file, Fault(409) past 20
   | { op: "close" }
   | { op: "rename"; name: string }
-  | { op: "front" };
+  | { op: "front" }
+  | { op: "back" }; // brings the last closed file back
 
 /** The ops that only move through a file's versions. */
 export type Move = Extract<

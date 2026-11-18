@@ -74,17 +74,30 @@ const good: [string, unknown][] = [
     "a file that allows images and was served",
     { ...session, docs: [{ ...doc, images: true, served: "x", saved: 2 }] },
   ],
+  [
+    "a closed file in the spare and an event that keeps its name",
+    {
+      ...session,
+      docs: [],
+      front: "",
+      spare: doc,
+      events: session.events.map((e) => ({ ...e, gone: "plan.md" })),
+    },
+  ],
 ];
 
 for (const [label, input] of good) {
   test(`${label} comes back as an equal session`, () => {
-    assert.deepEqual(record(input), input);
+    assert.deepEqual(record(input), { all: input, lost: [] });
   });
 }
 
 test("unknown fields are dropped, also the file id a stored version row carries", () => {
   const rows = doc.versions.map((v) => ({ ...v, id: "f1" }));
-  assert.deepEqual(record({ ...session, extra: 1, docs: [{ ...doc, versions: rows }] }), session);
+  assert.deepEqual(record({ ...session, extra: 1, docs: [{ ...doc, versions: rows }] }), {
+    all: session,
+    lost: [],
+  });
 });
 
 const swap = (patch: Record<string, unknown>) => ({ ...session, docs: [{ ...doc, ...patch }] });
@@ -107,6 +120,12 @@ const bad: [string, unknown, string][] = [
   ["a missing seq", { ...session, seq: undefined }, "seq"],
   ["docs that are not a list", { ...session, docs: {} }, "docs"],
   ["a file with a numeric name", swap({ name: 3 }), "name"],
+  ["a spare that is not a file", { ...session, spare: { id: "f9" } }, "spare"],
+  [
+    "a closed file name that is a number",
+    { ...session, events: [{ ...comment, gone: 3 }] },
+    "gone",
+  ],
   ["a head that names a missing version", swap({ head: 2 }), "head"],
   ["a text that is not the head's", swap({ text: "other" }), "text"],
   ["versions out of order", swap({ versions: doc.versions.toReversed(), head: 3 }), "versions"],
@@ -172,7 +191,6 @@ const bad: [string, unknown, string][] = [
   ["a version numbered 0", swap({ versions: [{ ...doc.versions[0], n: 0 }], head: 0 }), "n"],
   ["a text over the size limit", swap({ text: "x".repeat(1_000_001) }), "text"],
   ["two files with one id", { ...session, docs: [doc, { ...doc, name: "b.md" }] }, "ids"],
-  ["two files with one name", { ...session, docs: [doc, { ...bare, id: "f2" }] }, "names"],
   [
     "more than twenty files",
     {
@@ -210,12 +228,70 @@ const bad: [string, unknown, string][] = [
   ],
 ];
 
+// A bad file is left out on its own; anything else refuses the whole record.
 for (const [label, input, field] of bad) {
-  test(`a record with ${label} is a 400 fault naming ${field}`, () => {
+  test(`a record with ${label} is refused, or that file left out, naming ${field}`, () => {
     const out = record(input);
-    assert.ok(out instanceof Fault);
-    assert.equal(out.status, 400);
-    assert.match(out.message, new RegExp(`\\b${field}\\b`));
+    const why = out instanceof Fault ? out.message : out.lost.join(" ");
+    assert.ok(out instanceof Fault ? out.status === 400 : out.lost.length > 0);
+    assert.match(why, new RegExp(`\\b${field}\\b`));
+  });
+}
+
+test("one bad file is left out, the rest load, and the front moves to a file that is left", () => {
+  const out = record({
+    ...session,
+    docs: [
+      { ...doc, text: 3 },
+      { ...bare, id: "f2", name: "b.md" },
+    ],
+  });
+  assert.ok(!(out instanceof Fault));
+  assert.deepEqual(
+    out.all.docs.map((d) => d.id),
+    ["f2"],
+  );
+  assert.equal(out.all.front, "f2");
+  assert.match(out.lost.join(" "), /docs\[0\]\.text/);
+});
+
+test("a bad spare is left out and the files load", () => {
+  const out = record({ ...session, spare: { id: "f9" } });
+  assert.ok(!(out instanceof Fault));
+  assert.deepEqual([out.all.docs.length, out.all.spare, out.lost.length], [1, undefined, 1]);
+});
+
+const repairs: [string, unknown[], string[]][] = [
+  ["a name that climbs out", [{ ...doc, name: "../plan.md" }], ["plan.md"]],
+  ["a name from the root", [{ ...doc, name: "/plan.md" }], ["plan.md"]],
+  ["a control character", [{ ...doc, name: "pl\u0007an.md" }], ["plan.md"]],
+  [
+    "a backslash an older build kept",
+    [{ ...doc, name: "Notes on C:\\temp and regex \\d+.md" }],
+    ["Notes on C:/temp and regex/d+.md"],
+  ],
+  [
+    "a name over 200 characters",
+    [{ ...doc, name: `${"a".repeat(205)}.md` }],
+    [`${"a".repeat(197)}.md`],
+  ],
+  ["two files with one name", [doc, { ...bare, id: "f2" }], ["plan.md", "plan-2.md"]],
+  [
+    "two names that tidy to one",
+    [doc, { ...bare, id: "f2", name: " plan.md" }],
+    ["plan.md", "plan-2.md"],
+  ],
+];
+
+for (const [label, docs, want] of repairs) {
+  test(`a stored name with ${label} is tidied, not refused`, () => {
+    const out = record({ ...session, docs });
+    assert.ok(!(out instanceof Fault), out instanceof Fault ? out.message : "");
+    assert.deepEqual(
+      out.all.docs.map((d) => d.name),
+      want,
+    );
+    assert.deepEqual(out.lost, []);
   });
 }
 
@@ -242,5 +318,5 @@ test("a session built by apply passes record unchanged", () => {
     assert.ok(!(next instanceof Fault), next instanceof Fault ? next.message : "");
     return next.all;
   }, blank);
-  assert.deepEqual(record(JSON.parse(JSON.stringify(all))), all);
+  assert.deepEqual(record(JSON.parse(JSON.stringify(all))), { all, lost: [] });
 });

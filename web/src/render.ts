@@ -1,5 +1,6 @@
 import markdown from "markdown-it";
 import type { Token } from "markdown-it";
+import { slug, type Target } from "./links.ts";
 
 /** Turns a fenced block's body into html; reserved for live blocks, its output is trusted. */
 export type View = (body: string, line: number) => string;
@@ -7,6 +8,8 @@ export type View = (body: string, line: number) => string;
 export interface Opts {
   images?: boolean;
   views?: Record<string, View>;
+  // A relative href to a file of the session, or null when it is not in it.
+  link?: (href: string) => Target | null;
 }
 
 export interface Meta {
@@ -18,6 +21,9 @@ export interface Meta {
 const md = markdown({ html: false, linkify: false });
 
 const WEB = /^https:/i;
+
+// The texts read last, about one per file, so coming back to a file does not parse it again.
+const metas = new Map<string, Meta>();
 // Raster only: an svg can carry script, and no other data url is ever wanted.
 const INLINE = /^data:image\/(png|jpeg|gif|webp);base64,/i;
 
@@ -30,6 +36,24 @@ md.core.ruler.push("lines", (state) => {
       token.attrSet("data-line", String(token.map[0] + 1));
     }
   }
+});
+
+/** The plain words of a heading's inline token. */
+function words(token: Token | undefined): string {
+  return (token?.children ?? [])
+    .filter((t) => t.type === "text" || t.type === "code_inline")
+    .map((t) => t.content)
+    .join("")
+    .trim();
+}
+
+md.core.ruler.push("slugs", (state) => {
+  const seen = new Map<string, number>();
+  state.tokens.forEach((token, i) => {
+    if (token.type === "heading_open") {
+      token.attrSet("data-slug", slug(words(state.tokens[i + 1]), seen));
+    }
+  });
 });
 
 md.core.ruler.push("tasks", (state) => {
@@ -111,31 +135,69 @@ function picture(token: Token, images: boolean): void {
   replace(token, `<span class="mt-image">${md.utils.escapeHtml(token.content || "image")}</span>`);
 }
 
+// A scheme or another host is the web; anything else is a file of the session, or nothing (a path from the root included).
+const AWAY = /^([a-z][a-z0-9+.-]*:|\/\/)/i;
+
+/** A link to a file of the session gets the file and heading; one to a file not in it becomes muted text. */
+function connect(list: Token[], i: number, link: (href: string) => Target | null): void {
+  const token = list[i];
+  const href = String(token?.attrGet("href") ?? "");
+  if (!token || token.type !== "link_open" || AWAY.test(href.trim())) {
+    return;
+  }
+  const to = link(href);
+  if (to) {
+    // The file's own href would open a missing page in a new tab; the app switches files on a click instead.
+    token.attrSet("href", `#${to.hash}`);
+    token.attrSet("data-file", to.path);
+    token.attrSet("data-hash", to.hash);
+    return;
+  }
+  token.tag = "span";
+  token.attrs = [
+    ["class", "mt-miss"],
+    ["title", "not in this session"],
+  ];
+  const end = list.slice(i).find((t) => t.type === "link_close");
+  if (end) {
+    end.tag = "span";
+  }
+}
+
 /** Safe html for markdown; each block carries its 1-based source line as `data-line`. */
 export function render(text: string, opts: Opts = {}): string {
   const tokens = md.parse(strip(text), {});
   for (const token of tokens) {
     view(token, opts.views ?? {});
-    for (const child of token.children ?? []) {
+    const list = token.children ?? [];
+    list.forEach((child, i) => {
       picture(child, opts.images ?? false);
-    }
+      if (opts.link) {
+        connect(list, i, opts.link);
+      }
+    });
   }
   return md.renderer.render(tokens, md.options, {});
 }
 
+/** The first heading and whether the text shows remote pictures; kept per text. */
 export function meta(text: string): Meta {
+  const hit = metas.get(text);
+  if (hit) {
+    return hit;
+  }
+  const out = scan(text);
+  metas.set(text, out);
+  if (metas.size > 20) {
+    metas.delete(metas.keys().next().value ?? "");
+  }
+  return out;
+}
+
+function scan(text: string): Meta {
   const tokens = md.parse(strip(text), {});
   const at = tokens.findIndex((t) => t.type === "heading_open");
-  const words = (tokens[at + 1]?.children ?? []).filter(
-    (t) => t.type === "text" || t.type === "code_inline",
-  );
-  const title =
-    at < 0
-      ? ""
-      : words
-          .map((t) => t.content)
-          .join("")
-          .trim();
+  const title = at < 0 ? "" : words(tokens[at + 1]);
   const pictures = tokens.some((t) =>
     t.children?.some((c) => c.type === "image" && WEB.test(String(c.attrGet("src") ?? ""))),
   );

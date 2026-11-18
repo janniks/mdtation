@@ -1,5 +1,6 @@
-import { useRef } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { keys, type Action } from "./keys.ts";
+import type { Fault } from "./wire.ts";
 
 interface Item {
   act: Action;
@@ -7,18 +8,30 @@ interface Item {
   shown: boolean;
 }
 
-export function Menu({
-  open,
-  pictures,
-  run,
-}: {
-  open: boolean;
+interface Props {
+  // The name of the file in front, null when there is none.
+  name: string | null;
+  // Whether the strip of files shows, with its own Add.
+  strip: boolean;
+  // The name of the last closed file, null when there is none.
+  spare: string | null;
   pictures: boolean;
   run: (act: Action) => void;
-}) {
+  // Null in a tab that only shows the session.
+  rename: ((name: string) => Fault | null) | null;
+}
+
+export function Menu({ name, strip, spare, pictures, run, rename }: Props) {
   const menu = useRef<HTMLDivElement>(null);
+  const ask = useRef<HTMLDialogElement>(null);
+  const [draft, type] = useState("");
+  const [error, fail] = useState("");
+  const open = name !== null;
   const items: Item[] = [
-    { act: "open", label: "Open file", shown: true },
+    { act: "open", label: "Open file", shown: !strip },
+    { act: "rename", label: "Rename", shown: open && rename !== null },
+    { act: "close", label: "Close file", shown: open && rename !== null },
+    { act: "back", label: `Bring back ${spare}`, shown: spare !== null && rename !== null },
     { act: "save", label: "Download markdown", shown: open },
     { act: "print", label: "Download PDF", shown: open },
     { act: "images", label: "Load images", shown: open && pictures },
@@ -27,7 +40,23 @@ export function Menu({
 
   function pick(act: Action) {
     menu.current?.hidePopover();
+    if (act === "rename") {
+      type(name ?? "");
+      fail("");
+      ask.current?.showModal();
+      return;
+    }
     run(act);
+  }
+
+  function submit(e: Event) {
+    e.preventDefault();
+    const err = rename?.(draft.trim()) ?? null;
+    if (err) {
+      fail(err.message);
+      return;
+    }
+    ask.current?.close();
   }
 
   return (
@@ -40,11 +69,34 @@ export function Menu({
           .filter((item) => item.shown)
           .map((item) => (
             <button key={item.act} type="button" onClick={() => pick(item.act)}>
-              {item.label}
+              <span class="mt-label">{item.label}</span>
               <kbd>{keys.find((k) => k.act === item.act)?.key}</kbd>
             </button>
           ))}
       </div>
+      <dialog ref={ask} class="mt-help mt-rename" aria-label="Rename file">
+        <form onSubmit={submit}>
+          <input
+            value={draft}
+            onInput={(e) => type(e.currentTarget.value)}
+            aria-label="File name"
+            aria-describedby="mt-rename-error"
+            maxLength={200}
+            autofocus
+          />
+          <p id="mt-rename-error" class="mt-error" role="status">
+            {error}
+          </p>
+          <div class="mt-row-end">
+            <button type="button" class="mt-chip" onClick={() => ask.current?.close()}>
+              Cancel
+            </button>
+            <button type="submit" class="mt-chip" disabled={!draft.trim()}>
+              Rename
+            </button>
+          </div>
+        </form>
+      </dialog>
     </>
   );
 }

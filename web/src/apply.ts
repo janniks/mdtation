@@ -1,3 +1,4 @@
+import { tidy, unique } from "./links.ts";
 import { ack, thread } from "./threads.ts";
 import { version } from "./versions.ts";
 import {
@@ -25,23 +26,47 @@ export function plain(text: string): string {
   return text.replace(/\r\n?/g, "\n");
 }
 
-/** `name`, or the first of `plan-2.md`, `plan-3.md` … that no file has. */
-function unique(name: string, docs: Doc[]): string {
-  const taken = new Set(docs.map((d) => d.name));
-  const tries = Array.from({ length: FILES + 1 }, (_, i) =>
-    i === 0 ? name : name.replace(/(\.[^./]+)?$/, `-${i + 1}$1`),
+const FULL = `a session holds at most ${FILES} files`;
+
+/** A fault when `text` is past the limit, so no file grows past what loads again. */
+function fits(text: string): Fault | null {
+  if (text.length <= LIMIT) {
+    return null;
+  }
+  return new Fault(
+    413,
+    `That makes ${Math.ceil(text.length / 1000)} kB. The most a file holds is ${LIMIT / 1000} kB.`,
   );
-  return tries.find((t) => !taken.has(t)) ?? name;
+}
+
+/** `id` in front, its news cleared. */
+function show(all: Session, id: string): Session {
+  const docs = all.docs.map((d) => (d.id === id && d.news > 0 ? { ...d, news: 0 } : d));
+  return { ...all, docs, front: id };
+}
+
+/** An agent's file lands behind the one in front, marked; anyone else's comes to the front. */
+function add(all: Session, doc: Doc, ctx: Ctx): Session {
+  const behind = ctx.agent && all.front !== "";
+  const docs = [...all.docs, behind ? { ...doc, news: doc.news + 1 } : doc];
+  return behind ? { ...all, docs } : show({ ...all, docs }, doc.id);
 }
 
 function open(all: Session, name: string, raw: string, ctx: Ctx): Out | Fault {
   const text = plain(raw);
   if (all.docs.length >= FILES) {
-    return new Fault(409, `a session holds at most ${FILES} files`);
+    return new Fault(409, FULL);
+  }
+  const big = fits(text);
+  if (big) {
+    return big;
   }
   const doc: Doc = {
     id: ctx.id(),
-    name: unique(name, all.docs),
+    name: unique(
+      all.docs.map((d) => d.name),
+      tidy(name),
+    ),
     text,
     file: { comments: [], marks: [] },
     spots: {},
@@ -50,29 +75,89 @@ function open(all: Session, name: string, raw: string, ctx: Ctx): Out | Fault {
     kept: 1,
     news: 0,
   };
-  return { all: { ...all, docs: [...all.docs, doc], front: doc.id }, events: [] };
+  return { all: add(all, doc, ctx), events: [] };
 }
 
-/** The event not yet sent to the agent that an edit of the same comment folds into: its new or an earlier edit. */
+/** The file moves to the spare, the one there before gone for good; its events keep the name it had, and the front goes to its neighbour. */
+function close(all: Session, doc: Doc): Out {
+  const at = all.docs.indexOf(doc);
+  const docs = all.docs.filter((d) => d !== doc);
+  const events = all.events.map((e) => (e.file === doc.id ? { ...e, gone: doc.name } : e));
+  const next = { ...all, docs, events, spare: doc };
+  if (all.front !== doc.id) {
+    return { all: next, events: [] };
+  }
+  const near = docs[at] ?? docs[at - 1];
+  return { all: near ? show(next, near.id) : { ...next, front: "" }, events: [] };
+}
+
+function back(all: Session, ctx: Ctx): Out | Fault {
+  const { spare, ...rest } = all;
+  if (!spare) {
+    return new Fault(404, "no closed file to bring back");
+  }
+  if (all.docs.length >= FILES) {
+    return new Fault(409, FULL);
+  }
+  const name = unique(
+    all.docs.map((d) => d.name),
+    spare.name,
+  );
+  // Its events are a live file's again.
+  const events = all.events.map((e) => {
+    if (e.file !== spare.id) {
+      return e;
+    }
+    const { gone: _, ...kept } = e;
+    return kept;
+  });
+  return { all: add({ ...rest, events }, { ...spare, name, news: 0 }, ctx), events: [] };
+}
+
+function rename(all: Session, doc: Doc, name: string): Out | Fault {
+  if (tidy(name) !== name) {
+    return new Fault(
+      400,
+      "A name is a path inside the session: no hidden characters, and no empty, . or .. parts.",
+    );
+  }
+  if (all.docs.some((d) => d !== doc && d.name === name)) {
+    return new Fault(409, `Another file is named ${name}.`);
+  }
+  const docs = all.docs.map((d) => (d === doc ? { ...d, name } : d));
+  return { all: { ...all, docs }, events: [] };
+}
+
+/** What an agent's step adds to a background file's mark: its new version and its new comments. */
+function news(before: Doc, step: Step): number {
+  const grew = (step.doc.versions.at(-1)?.n ?? 0) > (before.versions.at(-1)?.n ?? 0);
+  const said = step.events.filter((e) => e.event === "comment" && e.what === "new").length;
+  return (grew ? 1 : 0) + said;
+}
+
+/** The event not yet sent to the agent that an edit of the same comment folds into: its new or an earlier edit, when that is its last. */
 function unsent(all: Session, fact: Fact): Event | undefined {
   if (fact.event !== "comment" || fact.what !== "edit") {
     return undefined;
   }
   const sent = Math.max(all.sent, all.seen);
-  return all.events.find(
-    (e) =>
-      e.seq > sent &&
-      e.event === "comment" &&
-      e.id === fact.id &&
-      (e.what === "new" || e.what === "edit"),
+  // Only the comment's last event: after an archive or a restore, an edit is news of its own.
+  const last = all.events.findLast(
+    (e) => e.seq > sent && e.event === "comment" && e.id === fact.id,
   );
+  return last?.event === "comment" && (last.what === "new" || last.what === "edit")
+    ? last
+    : undefined;
 }
 
 /**
  * Puts a file's step into the session and stamps its events with the next seqs and the file.
  * A comment edited again before the agent saw it keeps one event, with its seq, its kind and its quote.
  */
-function commit(all: Session, id: string, step: Step): Out {
+function commit(all: Session, id: string, raw: Step, ctx: Ctx): Out {
+  const before = all.docs.find((d) => d.id === id);
+  const count = ctx.agent && id !== all.front && before ? news(before, raw) : 0;
+  const step = count > 0 ? { ...raw, doc: { ...raw.doc, news: raw.doc.news + count } } : raw;
   const docs = all.docs.map((d) => (d.id === id ? step.doc : d));
   const [fact] = step.events;
   const old = fact && step.events.length === 1 ? unsent(all, fact) : undefined;
@@ -97,6 +182,9 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
   if (op.op === "open") {
     return open(all, op.name, op.text, ctx);
   }
+  if (op.op === "back") {
+    return back(all, ctx);
+  }
   if (op.op === "ack") {
     const next = ack(all, op.seq);
     if (next instanceof Fault) {
@@ -118,7 +206,7 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
       if (step instanceof Fault) {
         return step;
       }
-      return commit(all, id, step);
+      return fits(step.doc.text) ?? commit(all, id, step, ctx);
     }
     case "edit":
     case "check":
@@ -130,7 +218,7 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
       if (step instanceof Fault) {
         return step;
       }
-      return commit(all, id, step);
+      return fits(step.doc.text) ?? commit(all, id, step, ctx);
     }
     case "add":
     case "amend":
@@ -140,14 +228,17 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
       if (step instanceof Fault) {
         return step;
       }
-      return commit(all, id, step);
+      return commit(all, id, step, ctx);
     }
     case "allow":
-      return commit(all, id, { doc: { ...doc, images: true }, events: [] });
-    case "serve":
+      return commit(all, id, { doc: { ...doc, images: true }, events: [] }, ctx);
     case "close":
+      return close(all, doc);
     case "rename":
+      return rename(all, doc, op.name);
     case "front":
+      return { all: show(all, id), events: [] };
+    case "serve":
       return new Fault(501, `${op.op} is not built yet`);
     default:
       return never(op);

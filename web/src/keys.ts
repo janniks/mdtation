@@ -1,4 +1,17 @@
-export type Action = "down" | "up" | "open" | "edit" | "save" | "print" | "images" | "help";
+export type Action =
+  | "down"
+  | "up"
+  | "open"
+  | "edit"
+  | "save"
+  | "print"
+  | "images"
+  | "help"
+  | "prev"
+  | "next"
+  | "rename"
+  | "close"
+  | "back";
 
 export interface Press {
   key: string;
@@ -20,6 +33,9 @@ export const keys: Key[] = [
   { key: "k", act: "up", label: "Scroll up" },
   { key: "e", act: "edit", label: "Edit the page, or the open comment" },
   { key: "o", act: "open", label: "Open a file" },
+  // Beside `j` and `k`, and typed without Alt on every Latin layout; `[` and `]` step through comments.
+  { key: "h", act: "prev", label: "Previous file" },
+  { key: "l", act: "next", label: "Next file" },
   { key: "s", act: "save", label: "Download markdown" },
   { key: "p", act: "print", label: "Download PDF" },
   { key: "?", act: "help", label: "Show these keys" },
@@ -30,6 +46,14 @@ export function action(press: Press): Action | null {
     return null;
   }
   return keys.find((k) => k.key === press.key)?.act ?? null;
+}
+
+/** The 0-based file that `1` to `9` jump to, or null. */
+export function jump(press: Press): number | null {
+  if (press.mod || press.typing || !/^[1-9]$/.test(press.key)) {
+    return null;
+  }
+  return Number(press.key) - 1;
 }
 
 /** Whether a key press lands in a field, where keys type rather than act. */
