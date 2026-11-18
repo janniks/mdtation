@@ -7,11 +7,20 @@
   --foreground: light-dark(oklch(0.2 0.01 60), oklch(0.94 0.005 85));
   --card: light-dark(oklch(1 0 0), oklch(0.19 0.005 80));
   --primary: light-dark(oklch(0.5 0.11 155), oklch(0.82 0.13 150));
+  --primary-foreground: light-dark(oklch(0.99 0 0), oklch(0.15 0.01 150));
   --muted: light-dark(oklch(0.5 0.01 60), oklch(0.66 0.008 80));
   --ring: oklch(0.6 0.1 155);
   --soft: color-mix(in oklab, var(--foreground) 4%, transparent);
-  --softer: color-mix(in oklab, var(--foreground) 5%, transparent);
-  --shadow: 0 8px 28px rgba(20, 22, 28, 0.12), 0 1px 2px rgba(20, 22, 28, 0.08);
+  --softer: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --faint: color-mix(in oklab, var(--foreground) 3%, transparent);
+  /* Popovers sit a step above the page in dark, as the site's muted fill. */
+  --pop: light-dark(oklch(1 0 0), oklch(0.24 0.005 80));
+  --shadow:
+    0 0 0 1px light-dark(rgba(20, 22, 28, 0.06), oklch(1 0 0 / 10%)),
+    0 12px 32px -12px rgba(20, 22, 28, 0.18);
+  --veil: rgba(20, 22, 28, 0.12);
+  /* A still pill raised off its track. */
+  --lift: 0 1px 2px rgba(20, 22, 28, 0.08);
   --pebble: #708574;
 
   /* document, from src/core/theme.ts */
@@ -24,14 +33,18 @@
   --doc-heading: light-dark(#28736a, #9fdcd4);
   --doc-link: light-dark(#35658c, #9ec5e8);
   --doc-came: light-dark(#e3efd9, #27332a);
-  --doc-gone: light-dark(oklch(0.58 0.22 27), oklch(0.7 0.19 22));
+  --doc-gone: light-dark(#a13c3c, #e8a3a3);
   --doc-mark: light-dark(#806215, #e9d28a);
   --doc-slab: light-dark(#e5ebdf, #303330);
   --doc-glow: light-dark(#cfe2c3, #3b4a38);
+  /* A comment mark's pill; at 8% the amber count reads at 4.8:1 in light. */
+  --doc-pin: color-mix(in oklab, var(--doc-mark) 8%, var(--doc-page));
+  --doc-pinned: color-mix(in oklab, var(--doc-mark) 11%, var(--doc-page));
 
   /* type */
   --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --tiny: 12px;
   --small: 13px;
   --body: 14px;
   --read: 16px;
@@ -42,9 +55,12 @@
   --r10: 10px;
   --r14: 14px;
   --r22: 22px;
+  --r24: 24px;
   --gap: 16px;
   --bar: 56px;
-  --column: 820px;
+  --chip: 30px;
+  --narrow: 520px;
+  --column: 760px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --fast: 200ms;
   --fade: 300ms;
@@ -68,7 +84,7 @@ body {
 
 ::selection {
   background: var(--primary);
-  color: var(--card);
+  color: var(--primary-foreground);
 }
 
 :focus-visible {
@@ -82,7 +98,7 @@ button {
 }
 
 kbd {
-  font: 12px var(--mono);
+  font: var(--tiny) var(--mono);
   color: var(--muted);
 }
 
@@ -97,7 +113,7 @@ kbd {
   position: fixed;
   inset: 8px;
   border-radius: var(--r22);
-  background: var(--soft);
+  background: var(--faint);
   box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--primary) 40%, transparent);
   opacity: 0;
   pointer-events: none;
@@ -111,7 +127,7 @@ kbd {
 .mt-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   max-width: var(--column);
   height: var(--bar);
   margin: 0 auto;
@@ -129,7 +145,7 @@ kbd {
 .mt-mark {
   font-size: 15px;
   font-weight: 500;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
 }
 
 .mt-actions {
@@ -139,10 +155,10 @@ kbd {
 }
 
 .mt-chip {
-  height: 30px;
+  height: var(--chip);
   padding: 0 12px;
   border: 0;
-  border-radius: var(--r14);
+  border-radius: 999px;
   background: var(--soft);
   color: var(--muted);
   font-size: var(--small);
@@ -158,6 +174,21 @@ kbd {
   color: var(--foreground);
 }
 
+/* Two labels in one cell, so a chip that changes its word never changes its width. */
+.mt-swap {
+  display: inline-grid;
+  place-items: center;
+}
+
+.mt-swap > span {
+  grid-area: 1 / 1;
+  transition: opacity var(--fade) var(--ease);
+}
+
+.mt-swap > [aria-hidden="true"] {
+  opacity: 0;
+}
+
 .mt-menu {
   position: fixed;
   inset: auto;
@@ -165,7 +196,7 @@ kbd {
   padding: 6px;
   border: 0;
   border-radius: var(--r14);
-  background: var(--card);
+  background: var(--pop);
   color: var(--foreground);
   box-shadow: var(--shadow);
   font-size: var(--small);
@@ -173,6 +204,7 @@ kbd {
 
 .mt-menu:popover-open {
   display: grid;
+  animation: mt-show var(--fast) var(--ease) both;
   top: calc(var(--bar) - 8px);
   right: max(var(--gap), calc((100vw - var(--column)) / 2));
 }
@@ -197,11 +229,11 @@ kbd {
 }
 
 .mt-empty {
-  max-width: 520px;
+  max-width: var(--narrow);
   margin: 18vh auto 0;
-  padding: 40px 32px;
-  border-radius: var(--r22);
-  background: var(--soft);
+  padding: 48px 20px;
+  border-radius: var(--r24);
+  background: var(--faint);
   text-align: center;
 }
 
@@ -209,8 +241,24 @@ kbd {
   margin: 0 0 24px;
   font-size: 24px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   text-wrap: balance;
+}
+
+.mt-pair {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+}
+
+@media (min-width: 640px) {
+  .mt-empty {
+    padding: 64px;
+  }
+
+  .mt-empty h1 {
+    font-size: 30px;
+  }
 }
 
 .mt-note {
@@ -221,11 +269,11 @@ kbd {
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: 520px;
+  max-width: var(--narrow);
   margin: 0 auto;
   padding: 10px 10px 10px 16px;
   border-radius: var(--r14);
-  background: var(--card);
+  background: var(--pop);
   box-shadow: var(--shadow);
   font-size: var(--small);
   animation: mt-rise var(--fade) var(--ease) both;
@@ -242,24 +290,46 @@ kbd {
   }
 }
 
+@keyframes mt-show {
+  from {
+    opacity: 0;
+  }
+}
+
 .mt-help {
   min-width: 280px;
   padding: 20px;
   border: 0;
   border-radius: var(--r22);
-  background: var(--card);
+  background: var(--pop);
   color: var(--foreground);
   box-shadow: var(--shadow);
 }
 
+.mt-help[open] {
+  animation: mt-show var(--fast) var(--ease) both;
+}
+
+/* The dialog itself takes focus when it opens; the ring is for what is inside it. */
+.mt-help:focus-visible {
+  outline: none;
+}
+
 .mt-help::backdrop {
-  background: rgba(20, 22, 28, 0.25);
+  background: var(--veil);
+}
+
+.mt-keys h2 {
+  margin: 0 0 16px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .mt-help dl {
   display: grid;
   gap: 8px;
-  margin: 0 0 20px;
+  margin: 0;
   font-size: var(--small);
 }
 
@@ -408,6 +478,15 @@ kbd {
   line-height: 1.5;
 }
 
+/* Quiet bars wherever a block scrolls. */
+.mt-doc pre,
+.mt-doc table,
+.mt-quote,
+.mt-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--softer) transparent;
+}
+
 .mt-doc pre code {
   padding: 0;
   background: none;
@@ -421,15 +500,24 @@ kbd {
   font-size: 0.9375em;
 }
 
+/* No grid: a filled header row, and rows apart by their padding. */
 .mt-doc th,
 .mt-doc td {
   padding: 0.4em 0.8em;
-  border: 1px solid var(--doc-input);
+  text-align: left;
 }
 
 .mt-doc th {
   background: var(--doc-panel);
   font-weight: 600;
+}
+
+.mt-doc th:first-child {
+  border-radius: var(--r8) 0 0 var(--r8);
+}
+
+.mt-doc th:last-child {
+  border-radius: 0 var(--r8) var(--r8) 0;
 }
 
 .mt-doc .mt-image {

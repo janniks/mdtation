@@ -95,17 +95,23 @@ md.renderer.rules.link_open = (tokens, i, opts, _env, self) => {
   return self.renderToken(tokens, i, opts);
 };
 
-/** Blanks a leading front matter block, keeping the line count so later line numbers stay true. */
-function strip(text: string): string {
+/** How many lines a leading front matter block takes, its fences included; 0 when there is none. */
+export function matter(text: string): number {
   const lines = text.replace(/^﻿/, "").split("\n");
   if (lines[0]?.trimEnd() !== "---") {
-    return lines.join("\n");
+    return 0;
   }
-  const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)$/.test(l.trimEnd()));
-  if (end < 0) {
-    return lines.join("\n");
-  }
-  return lines.map((l, i) => (i <= end ? "" : l)).join("\n");
+  return lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)$/.test(l.trimEnd())) + 1;
+}
+
+/** Blanks a leading front matter block, keeping the line count so later line numbers stay true. */
+function strip(text: string): string {
+  const end = matter(text);
+  return text
+    .replace(/^﻿/, "")
+    .split("\n")
+    .map((l, i) => (i < end ? "" : l))
+    .join("\n");
 }
 
 function replace(token: Token, html: string): void {
@@ -202,4 +208,10 @@ function scan(text: string): Meta {
     t.children?.some((c) => c.type === "image" && WEB.test(String(c.attrGet("src") ?? ""))),
   );
   return { title: title || null, pictures };
+}
+
+/** The name a paste opens under: its first heading, a slash in it kept from making folders, or untitled. */
+export function named(text: string): string {
+  const title = meta(text).title;
+  return title ? `${title.replace(/[/\\]/g, "-")}.md` : "untitled.md";
 }

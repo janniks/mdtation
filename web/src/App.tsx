@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { apply } from "./apply.ts";
+import { apply, idle } from "./apply.ts";
 import { walk } from "./drop.ts";
 import { Edit } from "./Edit.tsx";
 import { DRAFT, useFiles } from "./files.ts";
@@ -14,11 +14,11 @@ import { Page } from "./Page.tsx";
 import { meta, render } from "./render.ts";
 import { go, useRoute } from "./route.ts";
 import { download, print } from "./save.ts";
-import { OTHER, useSession } from "./session.ts";
+import { useSession } from "./session.ts";
 import { roam } from "./tabs.ts";
 import { Tabs } from "./Tabs.tsx";
 import { label, Peek, Versions } from "./Versions.tsx";
-import { Fault, never, type Ctx, type Op } from "./wire.ts";
+import { Fault, never, OTHER, type Ctx, type Op } from "./wire.ts";
 
 function id(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
@@ -44,7 +44,7 @@ export function App() {
   const pending = useRef(false);
   const { ready, all, other, live, commit } = useSession(tell);
   const { view, to, unpeek } = useRoute(held);
-  const { show, shift, rename, take, paste } = useFiles({
+  const { show, shift, rename, take, paste, start } = useFiles({
     live,
     other,
     ctx,
@@ -60,6 +60,8 @@ export function App() {
   const peeked = view.tag === "peek" ? doc?.versions.find((v) => v.n === view.n) : undefined;
   const info = useMemo(() => (doc ? meta(doc.text) : null), [doc?.text]);
   const heading = doc ? (info?.title ?? doc.name) : "mdtation";
+  const at = doc ? doc.versions.findIndex((v) => v.n === doc.head) : -1;
+  const edit = view.tag === "edit";
 
   useEffect(() => {
     document.title = heading;
@@ -114,13 +116,20 @@ export function App() {
       case "open":
         picker.current?.click();
         return;
+      case "new":
+        start();
+        return;
+      case "undo":
+      case "redo":
+        act({ op: task });
+        return;
       case "edit":
         if (doc && other) {
           tell(OTHER);
           return;
         }
         if (doc) {
-          to(view.tag === "edit" ? { tag: "read" } : { tag: "edit" });
+          to(edit ? { tag: "read" } : { tag: "edit" });
         }
         return;
       case "help":
@@ -169,7 +178,8 @@ export function App() {
       case "close": {
         // One file waits in the spare; the one there before is gone for good.
         const gone = all.spare ? ` ${short(all.spare.name)} is gone for good.` : "";
-        if (doc && !shift({ op: "close" })) {
+        // An empty untitled file goes without a word: there is nothing to bring back.
+        if (doc && !shift({ op: "close" }) && !idle(doc)) {
           say({ text: `Closed ${short(doc.name)}.${gone}`, undo: () => shift({ op: "back" }) });
         }
         return;
@@ -288,7 +298,7 @@ export function App() {
       return <Peek doc={doc} n={peeked.n} act={act} close={() => go({ tag: "read" })} />;
     }
     if (!doc) {
-      return <Page doc={null} names={names} open={() => run("open")} />;
+      return <Page doc={null} names={names} open={() => run("open")} start={start} />;
     }
     return (
       <Margin
@@ -300,7 +310,7 @@ export function App() {
           pending.current = busy;
         }}
       >
-        <Page doc={doc} names={names} open={() => run("open")} />
+        <Page doc={doc} names={names} open={() => run("open")} start={start} />
       </Margin>
     );
   }
@@ -315,24 +325,26 @@ export function App() {
           {doc && !other && (
             <button
               type="button"
-              class="mt-chip mt-edit-chip"
+              class="mt-chip mt-swap"
               onClick={() => run("edit")}
               aria-keyshortcuts="e"
             >
-              {view.tag === "edit" ? "Done" : "Edit"}
+              <span aria-hidden={edit}>Edit</span>
+              <span aria-hidden={!edit}>Done</span>
             </button>
           )}
           <Menu
             name={doc?.name ?? null}
-            strip={all.docs.length > 1}
             spare={all.spare?.name ?? null}
             pictures={!doc?.images && (info?.pictures ?? false)}
+            undo={!other && at > 0}
+            redo={!other && doc !== null && at < doc.versions.length - 1}
             run={run}
             rename={other ? null : rename}
           />
         </nav>
       </header>
-      <Tabs docs={all.docs} front={all.front} pick={(id) => show(id)} add={() => run("open")} />
+      <Tabs docs={all.docs} front={all.front} pick={(id) => show(id)} add={start} />
       <input
         ref={picker}
         type="file"

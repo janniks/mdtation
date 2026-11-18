@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { apply, FILES, LIMIT } from "./apply.ts";
-import { admit, choose, named, texts, type Found, type Picked } from "./drop.ts";
+import { admit, choose, fresh, texts, type Found, type Picked } from "./drop.ts";
+import { named } from "./render.ts";
 import { go } from "./route.ts";
-import { OTHER } from "./session.ts";
-import { Fault, type Ctx, type Op, type Session } from "./wire.ts";
+import { Fault, OTHER, type Ctx, type Op, type Session } from "./wire.ts";
 
 interface Deps {
   live: { current: Session };
@@ -17,7 +17,7 @@ interface Deps {
   unpeek: () => void;
 }
 
-export const DRAFT = "Send or drop the comment first.";
+export const DRAFT = "Finish your comment first.";
 
 /** Scrolls the page to the heading with this slug; false when there is none. */
 function seek(hash: string): boolean {
@@ -103,9 +103,24 @@ export function useFiles({ live, other, ctx, commit, act, held, tell, unpeek }: 
     aim.current = { id: out.all.front, hash: "" };
     go({ tag: "read" });
     commit(out.all);
-    navigator.storage
-      ?.persist()
-      .catch(() => tell("This browser may clear the document after a while."));
+    navigator.storage?.persist().catch(() => tell("Your browser may clear this document later."));
+  }
+
+  /** A new empty file in front, open in the editor. */
+  function start() {
+    if (held()) {
+      return;
+    }
+    const before = live.current;
+    const out = fresh(before, ctx(), other);
+    if (out instanceof Fault) {
+      tell(out.message);
+      return;
+    }
+    places.current.set(before.front, window.scrollY);
+    aim.current = { id: out.all.front, hash: "" };
+    commit(out.all);
+    go({ tag: "edit" });
   }
 
   async function take(list: Picked[]) {
@@ -123,13 +138,11 @@ export function useFiles({ live, other, ctx, commit, act, held, tell, unpeek }: 
 
   function paste(text: string) {
     if (!text.trim()) {
-      tell("That was empty, so nothing changed.");
+      tell("Nothing to paste.");
       return;
     }
     if (text.length > LIMIT) {
-      tell(
-        `That is ${Math.ceil(text.length / 1000)} kB. The most that opens here is ${LIMIT / 1000} kB.`,
-      );
+      tell(`That is ${Math.ceil(text.length / 1000)} kB. The limit is ${LIMIT / 1000} kB.`);
       return;
     }
     if (other) {
@@ -142,5 +155,5 @@ export function useFiles({ live, other, ctx, commit, act, held, tell, unpeek }: 
     land([{ name: named(text), text }], []);
   }
 
-  return { show, shift, rename, take, paste };
+  return { show, shift, rename, take, paste, start };
 }

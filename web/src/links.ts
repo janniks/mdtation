@@ -108,6 +108,12 @@ export function tidy(name: string): string {
   return path || "untitled.md";
 }
 
+/** Raw fault text as a note shows it: a capital first and a full stop last. */
+export function sentence(text: string): string {
+  const out = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?…]$/.test(out) || out === "" ? out : `${out}.`;
+}
+
 /** A name cut in the middle for a note, so a long one does not fill the line. */
 export function short(name: string): string {
   const chars = Array.from(name);

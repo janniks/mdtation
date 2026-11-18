@@ -7,6 +7,7 @@ const cases: [string, string, boolean, boolean, string | null][] = [
   ["k scrolls up", "k", false, false, "up"],
   ["e edits the page", "e", false, false, "edit"],
   ["o opens a file", "o", false, false, "open"],
+  ["n starts a new file", "n", false, false, "new"],
   ["s downloads markdown", "s", false, false, "save"],
   ["p prints", "p", false, false, "print"],
   ["? shows the keys", "?", false, false, "help"],

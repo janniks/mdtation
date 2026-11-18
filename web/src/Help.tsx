@@ -4,18 +4,19 @@ import { keys, mac } from "./keys.ts";
 // Every key the page knows: the actions in `keys`, the comment keys `Margin` handles, and the rest.
 const rows: [string, string][] = [
   ...keys.map((k): [string, string] => [k.key, k.label]),
-  ["c", "Comment on the selection or the line"],
+  ["c", "Comment"],
   ["[", "Previous comment"],
   ["]", "Next comment"],
   ["1 to 9", "Go to that file"],
-  ["Esc", "Close a comment, or back to reading"],
+  ["Esc", "Close"],
   [mac ? "Cmd+V" : "Ctrl+V", "Paste markdown"],
 ];
 
-/** The keyboard shortcuts, in a dialog. */
+/** The keyboard shortcuts, in a dialog that closes on Esc or a click outside. */
 export function Help({ dialog }: { dialog: Ref<HTMLDialogElement> }) {
   return (
-    <dialog ref={dialog} class="mt-help" aria-label="Keyboard shortcuts">
+    <dialog ref={dialog} class="mt-help mt-keys" aria-labelledby="mt-keys" closedby="any">
+      <h2 id="mt-keys">Keys</h2>
       <dl>
         {rows.map(([key, label]) => (
           <div key={key}>
@@ -26,14 +27,6 @@ export function Help({ dialog }: { dialog: Ref<HTMLDialogElement> }) {
           </div>
         ))}
       </dl>
-      <button
-        type="button"
-        class="mt-chip"
-        onClick={(e) => e.currentTarget.closest("dialog")?.close()}
-        autofocus
-      >
-        Close
-      </button>
     </dialog>
   );
 }

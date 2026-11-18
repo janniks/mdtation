@@ -92,3 +92,21 @@
   vertical-align: -0.1em;
   accent-color: var(--primary);
 }
+
+/* Front matter, which the page leaves out: quiet mono lines. */
+.mt-edit .cm-front {
+  color: var(--doc-muted);
+  font: 0.875em / 1.6 var(--mono);
+}
+
+/* List marks hang in the indent, where the page draws them. */
+.mt-edit .cm-li {
+  padding-left: 1.5em;
+}
+
+.mt-edit .cm-bullet,
+.mt-edit .cm-num {
+  display: inline-block;
+  width: 1.5em;
+  margin-left: -1.5em;
+}

@@ -8,6 +8,7 @@ interface Props {
   // Every file name in the session, so links between them work.
   names: string[];
   open: () => void;
+  start: () => void;
 }
 
 /** A file's page as last drawn, and what it was drawn from. */
@@ -36,7 +37,7 @@ function draw(doc: Doc, names: string[]): string {
   return html;
 }
 
-export function Page({ doc, names, open }: Props) {
+export function Page({ doc, names, open, start }: Props) {
   const html = useMemo(
     () => (doc ? draw(doc, names) : ""),
     [doc?.text, doc?.images, doc?.name, names.join("\n")],
@@ -44,10 +45,15 @@ export function Page({ doc, names, open }: Props) {
   if (!doc) {
     return (
       <main class="mt-empty">
-        <h1>Paste, drop or open a markdown file</h1>
-        <button type="button" class="mt-chip" onClick={open} aria-keyshortcuts="o">
-          Open file
-        </button>
+        <h1>Start writing, or paste your plan</h1>
+        <div class="mt-pair">
+          <button type="button" class="mt-chip" onClick={start} aria-keyshortcuts="n">
+            New
+          </button>
+          <button type="button" class="mt-chip" onClick={open} aria-keyshortcuts="o">
+            Open a file
+          </button>
+        </div>
       </main>
     );
   }

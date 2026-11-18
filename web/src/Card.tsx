@@ -49,13 +49,8 @@ export function Card(p: Props) {
           {p.changed ? ", line changed" : ""}
         </span>
         {p.status && <span>{p.status}</span>}
-        {p.archive && (
-          <button type="button" class="mt-link" onClick={p.archive}>
-            Archive
-          </button>
-        )}
       </header>
-      {p.quote && <blockquote class="mt-quote">{p.quote}</blockquote>}
+      {p.changed && p.quote && <blockquote class="mt-quote">{p.quote}</blockquote>}
       {p.entries.length > 0 && (
         <ol class="mt-entries">
           {p.entries.map((c) => (
@@ -98,7 +93,7 @@ function Entry({ c, glow, edit, glowed }: Line) {
   );
 }
 
-function Form({ field, use, draft, write, send }: Props) {
+function Form({ field, use, draft, write, send, archive }: Props) {
   if (!write) {
     return (
       <footer class="mt-foot">
@@ -129,6 +124,11 @@ function Form({ field, use, draft, write, send }: Props) {
         <span class="mt-hint">
           <kbd>{mac ? "Cmd+Enter" : "Ctrl+Enter"}</kbd> send, <kbd>Esc</kbd> close
         </span>
+        {archive && (
+          <button type="button" class="mt-link" onClick={archive}>
+            Archive
+          </button>
+        )}
         <button type="submit" class="mt-chip" disabled={!draft.trim()}>
           {verbs[use]}
         </button>

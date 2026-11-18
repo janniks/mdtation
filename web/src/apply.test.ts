@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apply, blank, LIMIT } from "./apply.ts";
+import { apply, blank, idle, LIMIT } from "./apply.ts";
 import { record } from "./parse.ts";
 import { Fault, type Ctx, type Op, type Out, type Session } from "./wire.ts";
 
@@ -418,4 +418,103 @@ test("closing a file keeps the names of its checkpoints apart from its own", () 
   const [event] = all.events;
   assert.ok(event?.event === "check");
   assert.deepEqual([event.name, event.gone], ["draft", "c.md"]);
+});
+
+const untitled = open("untitled.md", "");
+
+test("open takes an empty text as an untitled file in front, marked to follow its heading", () => {
+  const { all } = run(blank, [["", untitled, ctx(1)]]);
+  const doc = all.docs[0];
+  assert.deepEqual(
+    [doc?.name, doc?.text, doc?.auto, all.front],
+    ["untitled.md", "", true, doc?.id],
+  );
+});
+
+test("a second untitled file gets a number", () => {
+  const { all } = run(three(), [
+    ["", untitled, ctx(4)],
+    ["", untitled, ctx(5)],
+  ]);
+  assert.deepEqual(
+    all.docs.slice(-2).map((d) => d.name),
+    ["untitled.md", "untitled-2.md"],
+  );
+});
+
+test("an untitled file past the 20th is a 409 fault", () => {
+  const full = run(
+    blank,
+    Array.from({ length: 20 }, (_, i): [string, Op, Ctx] => ["", open(`f${i}.md`), ctx(i)]),
+  ).all;
+  const out = apply(full, "", untitled, ctx(21));
+  assert.ok(out instanceof Fault);
+  assert.equal(out.status, 409);
+});
+
+test("an untitled file takes its first heading as its name while it has one, with a number on a clash", () => {
+  const opened = run(three(), [["", untitled, ctx(4)]]).all;
+  const id = opened.front;
+  const named = run(opened, [[id, { op: "edit", text: "# Plan\n" }, ctx(5)]]).all;
+  assert.equal(named.docs.at(-1)?.name, "Plan.md");
+  const typed = run(named, [[id, { op: "edit", text: "# Plan B\n" }, ctx(6)]]).all;
+  assert.equal(typed.docs.at(-1)?.name, "Plan B.md");
+  const clash = run(typed, [[id, { op: "edit", text: "# a\n" }, ctx(7)]]).all;
+  assert.equal(clash.docs.at(-1)?.name, "a-2.md");
+});
+
+test("a file named by hand keeps its name when its heading changes", () => {
+  const opened = run(blank, [["", untitled, ctx(1)]]).all;
+  const id = opened.front;
+  const { all } = run(opened, [
+    [id, { op: "rename", name: "mine.md" }, ctx(2)],
+    [id, { op: "edit", text: "# Plan\n" }, ctx(3)],
+  ]);
+  assert.deepEqual([all.docs[0]?.name, all.docs[0]?.auto], ["mine.md", undefined]);
+});
+
+test("a file opened under its own name never follows its heading", () => {
+  const opened = run(blank, [["", open("plan.md"), ctx(1)]]).all;
+  const { all } = run(opened, [[opened.front, { op: "edit", text: "# Other\n" }, ctx(2)]]);
+  assert.equal(all.docs[0]?.name, "plan.md");
+});
+
+test("a file opened over a lone empty untitled file takes its place", () => {
+  const opened = run(blank, [["", untitled, ctx(1)]]).all;
+  const { all } = run(opened, [["", open("plan.md"), ctx(2)]]);
+  assert.deepEqual(
+    all.docs.map((d) => d.name),
+    ["plan.md"],
+  );
+  assert.equal(all.front, all.docs[0]?.id);
+});
+
+test("a typed untitled file stays when another opens", () => {
+  const opened = run(blank, [["", untitled, ctx(1)]]).all;
+  const { all } = run(opened, [
+    [opened.front, { op: "edit", text: "words\n" }, ctx(2)],
+    ["", open("plan.md"), ctx(3)],
+  ]);
+  assert.deepEqual(
+    all.docs.map((d) => d.name),
+    ["untitled.md", "plan.md"],
+  );
+});
+
+test("closing an empty untitled file leaves the spare as it was", () => {
+  const before = run(three(), [[three().front, { op: "close" }, ctx(4)]]).all;
+  const opened = run(before, [["", untitled, ctx(5)]]).all;
+  const { all } = run(opened, [[opened.front, { op: "close" }, ctx(6)]]);
+  assert.equal(all.spare?.name, "c.md");
+  assert.equal(all.docs.length, 2);
+});
+
+test("idle is an empty untitled file nobody typed into", () => {
+  const opened = run(blank, [["", untitled, ctx(1)]]).all;
+  const typed = run(opened, [[opened.front, { op: "edit", text: "x" }, ctx(2)]]).all;
+  const plan = run(blank, [["", open("plan.md", ""), ctx(1)]]).all;
+  assert.deepEqual(
+    [opened, typed, plan].map((s) => s.docs[0] !== undefined && idle(s.docs[0])),
+    [true, false, false],
+  );
 });

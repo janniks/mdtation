@@ -6,7 +6,7 @@
   padding: 6px;
   border: 0;
   border-radius: var(--r14);
-  background: var(--card);
+  background: var(--pop);
   color: var(--foreground);
   box-shadow: var(--shadow);
   font-size: var(--small);
@@ -14,14 +14,14 @@
 
 .mt-versions:popover-open {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 6px;
+  animation: mt-show var(--fast) var(--ease) both;
   top: calc(var(--bar) - 8px);
   right: max(var(--gap), calc((100vw - var(--column)) / 2));
   max-height: 70vh;
 }
 
-.mt-walk,
 .mt-check {
   display: flex;
   gap: 6px;
@@ -55,11 +55,16 @@
 }
 
 .mt-row[aria-current] {
-  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  background: var(--softer);
+}
+
+/* A named version stands out by colour, never by weight. */
+.mt-row > span:first-child {
+  color: var(--muted);
 }
 
 .mt-named > span:first-child {
-  font-weight: 600;
+  color: var(--foreground);
 }
 
 .mt-when {
@@ -70,10 +75,10 @@
 .mt-check input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: var(--chip);
   padding: 0 12px;
   border: 0;
-  border-radius: var(--r14);
+  border-radius: 999px;
   background: var(--soft);
   color: inherit;
   font: inherit;
@@ -82,10 +87,6 @@
 .mt-chip:disabled {
   opacity: 0.45;
   pointer-events: none;
-}
-
-.mt-edit-chip {
-  min-width: 56px;
 }
 
 .mt-peek-bar {

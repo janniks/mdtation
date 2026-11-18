@@ -18,8 +18,8 @@
   margin-top: 3px;
   padding: 0 5px;
   border: 0;
-  border-radius: 9px;
-  background: color-mix(in oklab, var(--doc-mark) 16%, var(--doc-page));
+  border-radius: 999px;
+  background: var(--doc-pin);
   color: var(--doc-mark);
   font: 500 11px / 18px var(--mono);
   cursor: pointer;
@@ -29,7 +29,7 @@
 }
 
 .mt-pin:hover {
-  background: color-mix(in oklab, var(--doc-mark) 28%, var(--doc-page));
+  background: var(--doc-pinned);
 }
 
 .mt-pin.mt-replied {
@@ -44,7 +44,14 @@
   box-shadow: 0 0 0 6px var(--doc-slab);
 }
 
+/* Inline code keeps its chip on the slab. */
+.mt-doc .mt-on code {
+  background: var(--doc-page);
+}
+
+/* Muted text on the slab takes the hint colour, so it reads at 4.5:1 and up (5.2 light, 6.3 dark). */
 .mt-card {
+  --doc-muted: var(--doc-hint);
   position: absolute;
   z-index: 1;
   display: grid;
@@ -60,12 +67,18 @@
   animation: mt-rise var(--fade) var(--ease) both;
 }
 
+/* The card takes focus to hold the keys; the ring stays for its buttons. */
+.mt-card:focus-visible,
+.mt-reply textarea:focus-visible {
+  outline: none;
+}
+
 .mt-head {
   display: flex;
   align-items: baseline;
   gap: 12px;
   color: var(--doc-muted);
-  font: 12px / 1.4 var(--mono);
+  font: var(--tiny) / 1.4 var(--mono);
 }
 
 .mt-head > :first-child {
@@ -113,7 +126,7 @@
   display: flex;
   gap: 10px;
   color: var(--doc-muted);
-  font-size: 12px;
+  font-size: var(--tiny);
 }
 
 .mt-agent,
@@ -172,7 +185,8 @@
   background: var(--doc-page);
   color: inherit;
   font: inherit;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
 }
 
 .mt-foot {
@@ -185,7 +199,7 @@
   flex: 1;
   min-width: 0;
   color: var(--doc-muted);
-  font: 12px var(--mono);
+  font: var(--tiny) var(--mono);
 }
 
 @media print {

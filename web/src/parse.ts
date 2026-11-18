@@ -269,6 +269,7 @@ function doc(r: Reader, raw: unknown, path: string): Doc {
     ...(x.served === undefined ? {} : { served: r.str(x, "served", at) }),
     ...(x.saved === undefined ? {} : { saved: r.num(x, "saved", at) }),
     ...(x.images === true ? { images: true } : {}),
+    ...(x.auto === true ? { auto: true } : {}),
   };
 }
 

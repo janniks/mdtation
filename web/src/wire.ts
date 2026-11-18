@@ -23,6 +23,7 @@ export interface Doc {
   saved?: number; // seq at the last download or bundle
   images?: true; // remote images allowed for this document
   news: number; // agent versions and replies since this file was last in front
+  auto?: true; // opened untitled and never renamed by hand: its name follows its first heading
 }
 
 export interface Session {
@@ -101,6 +102,9 @@ export interface Step {
   events: Fact[];
   reply?: unknown;
 }
+
+// Said in a tab that found the session open in another.
+export const OTHER = "Already open in another tab.";
 
 // No parameter property: erasableSyntaxOnly.
 export class Fault extends Error {

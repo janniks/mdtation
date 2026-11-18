@@ -1,6 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAP, resolve, short, slug, stamp, tidy, unique, within, type Target } from "./links.ts";
+import {
+  CAP,
+  resolve,
+  sentence,
+  short,
+  slug,
+  stamp,
+  tidy,
+  unique,
+  within,
+  type Target,
+} from "./links.ts";
 
 const links: [string, string, string, Target | null][] = [
   ["a bare name", "plan.md", "other.md", { path: "other.md", hash: "" }],
@@ -133,3 +144,17 @@ test("short leaves a short name alone and cuts a long one in the middle", () => 
   assert.ok(cut.startsWith("aaa") && cut.endsWith("bb.md"), cut);
   assert.match(cut, /…/);
 });
+
+const sentences: [string, string][] = [
+  ["nothing to undo", "Nothing to undo."],
+  ["storage: this browser offers no IndexedDB", "Storage: this browser offers no IndexedDB."],
+  ["Thread archived.", "Thread archived."],
+  ["Why?", "Why?"],
+  ["", ""],
+];
+
+for (const [raw, want] of sentences) {
+  test(`sentence shows "${raw}" as "${want}"`, () => {
+    assert.equal(sentence(raw), want);
+  });
+}

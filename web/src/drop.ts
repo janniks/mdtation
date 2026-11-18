@@ -1,8 +1,7 @@
 // Files coming in by drop, picker or paste: which to take, and what to say about the rest.
 import { apply, FILES, LIMIT } from "./apply.ts";
 import { short, tidy } from "./links.ts";
-import { meta } from "./render.ts";
-import { Fault, type Ctx, type Session } from "./wire.ts";
+import { Fault, OTHER, type Ctx, type Out, type Session } from "./wire.ts";
 
 /** A file found by the picker or a drop; `file` is a fault when it could not be reached. */
 export interface Picked {
@@ -40,10 +39,11 @@ function say(
   return [names.length === 1 ? one(first) : many(names.length)];
 }
 
-/** The name a paste opens under: its first heading, a slash in it kept from making folders, or untitled. */
-export function named(text: string): string {
-  const title = meta(text).title;
-  return title ? `${title.replace(/[/\\]/g, "-")}.md` : "untitled.md";
+/** A new empty file in front, untitled; a tab that only shows the session makes none. */
+export function fresh(all: Session, ctx: Ctx, other: boolean): Out | Fault {
+  return other
+    ? new Fault(409, OTHER)
+    : apply(all, "", { op: "open", name: "untitled.md", text: "" }, ctx);
 }
 
 /** Which files to read: text files under the size cap, as many as `room` allows, and a note for the rest. */
@@ -75,8 +75,8 @@ export function choose(list: Picked[], room: number): { take: Ready[]; notes: st
       ),
       ...say(
         big.map((p) => p.name),
-        (name) => `${short(name)} is over ${LIMIT / 1000} kB, the most that opens here.`,
-        (n) => `${n} files are over ${LIMIT / 1000} kB, the most that opens here.`,
+        (name) => `${short(name)} is over the ${LIMIT / 1000} kB limit.`,
+        (n) => `${n} files are over the ${LIMIT / 1000} kB limit.`,
       ),
       ...(over > 0
         ? [
@@ -113,7 +113,7 @@ export function admit(all: Session, found: Found[], ctx: Ctx): { all: Session; n
     { all, empty: [], moved: [], faults: [] },
   );
   // The first file opened comes to the front: for a folder, the top of its list.
-  const first = out.all.docs[all.docs.length];
+  const first = out.all.docs.find((d) => !all.docs.includes(d));
   const shown = first ? apply(out.all, first.id, { op: "front" }, ctx) : null;
   return {
     all: shown && !(shown instanceof Fault) ? shown.all : out.all,

@@ -1,4 +1,5 @@
 import { tidy, unique } from "./links.ts";
+import { named } from "./render.ts";
 import { ack, thread } from "./threads.ts";
 import { version } from "./versions.ts";
 import {
@@ -52,8 +53,27 @@ function add(all: Session, doc: Doc, ctx: Ctx): Session {
   return behind ? { ...all, docs } : show({ ...all, docs }, doc.id);
 }
 
-function open(all: Session, name: string, raw: string, ctx: Ctx): Out | Fault {
+/** An empty untitled file nobody typed into: opening another takes its place, closing it keeps no spare. */
+export function idle(doc: Doc): boolean {
+  return doc.auto === true && doc.text === "" && doc.versions.length === 1;
+}
+
+/** A file still on its untitled name, renamed after its first heading. */
+function follow(all: Session, doc: Doc): Doc {
+  if (!doc.auto) {
+    return doc;
+  }
+  const name = unique(
+    all.docs.filter((d) => d.id !== doc.id).map((d) => d.name),
+    tidy(named(doc.text)),
+  );
+  return name === doc.name ? doc : { ...doc, name };
+}
+
+function open(before: Session, name: string, raw: string, ctx: Ctx): Out | Fault {
   const text = plain(raw);
+  const [lone, ...rest] = before.docs;
+  const all = lone && rest.length === 0 && idle(lone) ? { ...before, docs: [], front: "" } : before;
   if (all.docs.length >= FILES) {
     return new Fault(409, FULL);
   }
@@ -74,6 +94,7 @@ function open(all: Session, name: string, raw: string, ctx: Ctx): Out | Fault {
     head: 1,
     kept: 1,
     news: 0,
+    ...(tidy(name) === "untitled.md" ? { auto: true as const } : {}),
   };
   return { all: add(all, doc, ctx), events: [] };
 }
@@ -83,7 +104,7 @@ function close(all: Session, doc: Doc): Out {
   const at = all.docs.indexOf(doc);
   const docs = all.docs.filter((d) => d !== doc);
   const events = all.events.map((e) => (e.file === doc.id ? { ...e, gone: doc.name } : e));
-  const next = { ...all, docs, events, spare: doc };
+  const next = { ...all, docs, events, spare: idle(doc) ? all.spare : doc };
   if (all.front !== doc.id) {
     return { all: next, events: [] };
   }
@@ -124,7 +145,13 @@ function rename(all: Session, doc: Doc, name: string): Out | Fault {
   if (all.docs.some((d) => d !== doc && d.name === name)) {
     return new Fault(409, `Another file is named ${name}.`);
   }
-  const docs = all.docs.map((d) => (d === doc ? { ...d, name } : d));
+  const docs = all.docs.map((d) => {
+    if (d !== doc) {
+      return d;
+    }
+    const { auto: _, ...rest } = d;
+    return { ...rest, name };
+  });
   return { all: { ...all, docs }, events: [] };
 }
 
@@ -206,7 +233,7 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
       if (step instanceof Fault) {
         return step;
       }
-      return fits(step.doc.text) ?? commit(all, id, step, ctx);
+      return fits(step.doc.text) ?? commit(all, id, { ...step, doc: follow(all, step.doc) }, ctx);
     }
     case "edit":
     case "check":
@@ -218,7 +245,7 @@ export function apply(all: Session, id: string, op: Op, ctx: Ctx): Out | Fault {
       if (step instanceof Fault) {
         return step;
       }
-      return fits(step.doc.text) ?? commit(all, id, step, ctx);
+      return fits(step.doc.text) ?? commit(all, id, { ...step, doc: follow(all, step.doc) }, ctx);
     }
     case "add":
     case "amend":

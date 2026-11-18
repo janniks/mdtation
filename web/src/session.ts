@@ -2,15 +2,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { blank } from "./apply.ts";
 import { load, save } from "./db.ts";
 import { hold, saver, type Saver } from "./saver.ts";
-import { Fault, type Session } from "./wire.ts";
+import { sentence } from "./links.ts";
+import { Fault, OTHER, type Session } from "./wire.ts";
 
 // `owner` is false in a tab that found the session open in another: it shows, and never writes.
 type Boot = { tag: "loading" } | { tag: "ready"; all: Session; owner: boolean };
 
 // A change is written at most this long after it is made.
 const SAVE_MS = 400;
-
-export const OTHER = "Already open in another tab.";
 
 const timer = {
   set: (fn: () => void, ms: number) => window.setTimeout(fn, ms),
@@ -33,10 +32,10 @@ export function useSession(tell: (text: string | null) => void) {
       tell(
         [
           out instanceof Fault
-            ? `Could not restore the last session, so nothing is saved until you reload. ${out.message}`
+            ? `Your last session did not load, so nothing is saved until you reload. ${sentence(out.message)}`
             : "",
           lost.length > 0
-            ? `Could not restore ${lost.length === 1 ? "one file" : `${lost.length} files`}, so it is left out. ${lost[0]}`
+            ? `${lost.length === 1 ? "One file" : `${lost.length} files`} did not load, so ${lost.length === 1 ? "it is" : "they are"} left out. ${sentence(lost[0] ?? "")}`
             : "",
           mine ? "" : OTHER,
         ]
@@ -51,7 +50,7 @@ export function useSession(tell: (text: string | null) => void) {
         mine && !(out instanceof Fault)
           ? saver(
               save,
-              (err) => tell(`Shown but not saved, a reload will lose it. ${err.message}`),
+              (err) => tell(`Not saved. Reloading loses your changes. ${sentence(err.message)}`),
               base,
               timer,
               SAVE_MS,

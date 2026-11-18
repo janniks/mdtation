@@ -11,31 +11,35 @@ interface Item {
 interface Props {
   // The name of the file in front, null when there is none.
   name: string | null;
-  // Whether the strip of files shows, with its own Add.
-  strip: boolean;
   // The name of the last closed file, null when there is none.
   spare: string | null;
   pictures: boolean;
+  // Whether there is a step to take back, and one to take again.
+  undo: boolean;
+  redo: boolean;
   run: (act: Action) => void;
   // Null in a tab that only shows the session.
   rename: ((name: string) => Fault | null) | null;
 }
 
-export function Menu({ name, strip, spare, pictures, run, rename }: Props) {
+export function Menu({ name, spare, pictures, undo, redo, run, rename }: Props) {
   const menu = useRef<HTMLDivElement>(null);
   const ask = useRef<HTMLDialogElement>(null);
   const [draft, type] = useState("");
   const [error, fail] = useState("");
   const open = name !== null;
   const items: Item[] = [
-    { act: "open", label: "Open file", shown: !strip },
+    { act: "new", label: "New file", shown: rename !== null },
+    { act: "open", label: "Open a file", shown: true },
+    { act: "undo", label: "Undo", shown: undo },
+    { act: "redo", label: "Redo", shown: redo },
     { act: "rename", label: "Rename", shown: open && rename !== null },
     { act: "close", label: "Close file", shown: open && rename !== null },
     { act: "back", label: `Bring back ${spare}`, shown: spare !== null && rename !== null },
     { act: "save", label: "Download markdown", shown: open },
     { act: "print", label: "Download PDF", shown: open },
     { act: "images", label: "Load images", shown: open && pictures },
-    { act: "help", label: "Keyboard shortcuts", shown: true },
+    { act: "help", label: "Keys", shown: true },
   ];
 
   function pick(act: Action) {

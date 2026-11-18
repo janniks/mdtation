@@ -21,6 +21,7 @@ import {
 } from "@codemirror/view";
 import { GFM, parser } from "@lezer/markdown";
 import { patch } from "./patch.ts";
+import { matter } from "./render.ts";
 
 /** Source lines `from` to `to` (0-based, `to` exclusive) of the old text were replaced by `lines`. */
 export interface Change {
@@ -107,13 +108,23 @@ function paint(view: EditorView): DecorationSet {
   const line = (pos: number) => doc.lineAt(pos).number;
   const busy = (pos: number) =>
     selection.ranges.some((r) => line(r.from) <= line(pos) && line(pos) <= line(r.to));
+  // Front matter reads as muted mono lines, as the page leaves it out; looked for in the first 100 lines.
+  const top = matter(doc.sliceString(0, doc.line(Math.min(doc.lines, 100)).to));
+  for (const n of Array.from({ length: top }, (_, i) => i + 1)) {
+    out.push(Decoration.line({ class: "cm-front" }).range(doc.line(n).from));
+  }
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(view.state).iterate({
       from,
       to,
       enter(node) {
+        if (top > 0 && node.to <= doc.line(top).to) {
+          return false;
+        }
         const head = /^(?:ATX|Setext)Heading(\d)$/.exec(node.name);
-        const row = head ? `cm-h${head[1]}` : rows[node.name];
+        // A list item hangs its mark in the indent, as the page does; a task's box sits at the edge.
+        const item = node.name === "ListItem" && !node.node.getChild("Task");
+        const row = head ? `cm-h${head[1]}` : item ? "cm-li" : rows[node.name];
         if (row) {
           const first = line(node.from);
           for (const n of Array.from({ length: line(node.to) - first + 1 }, (_, i) => first + i)) {
@@ -129,14 +140,23 @@ function paint(view: EditorView): DecorationSet {
         }
         const parent = node.node.parent?.name;
         const text = doc.sliceString(node.from, node.to);
+        const space = doc.sliceString(node.to, node.to + 1) === " " ? 1 : 0;
+        if (node.name === "ListMark" && node.node.nextSibling?.name === "Task") {
+          out.push(Decoration.replace({}).range(node.from, node.to + space));
+          return;
+        }
         if (node.name === "TaskMarker") {
           out.push(
             Decoration.replace({ widget: new Check(text[1] !== " ") }).range(node.from, node.to),
           );
           return;
         }
-        if (node.name === "ListMark" && /^[-*+]$/.test(text)) {
-          out.push(Decoration.replace({ widget: new Bullet() }).range(node.from, node.to));
+        if (node.name === "ListMark") {
+          out.push(
+            /^[-*+]$/.test(text)
+              ? Decoration.replace({ widget: new Bullet() }).range(node.from, node.to + space)
+              : Decoration.mark({ class: "cm-num" }).range(node.from, node.to + space),
+          );
           return;
         }
         if (node.name === "URL" && parent === "Link") {

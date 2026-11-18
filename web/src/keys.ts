@@ -2,6 +2,7 @@ export type Action =
   | "down"
   | "up"
   | "open"
+  | "new"
   | "edit"
   | "save"
   | "print"
@@ -11,7 +12,9 @@ export type Action =
   | "next"
   | "rename"
   | "close"
-  | "back";
+  | "back"
+  | "undo"
+  | "redo";
 
 export interface Press {
   key: string;
@@ -31,14 +34,15 @@ export const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 export const keys: Key[] = [
   { key: "j", act: "down", label: "Scroll down" },
   { key: "k", act: "up", label: "Scroll up" },
-  { key: "e", act: "edit", label: "Edit the page, or the open comment" },
+  { key: "e", act: "edit", label: "Edit" },
+  { key: "n", act: "new", label: "New file" },
   { key: "o", act: "open", label: "Open a file" },
   // Beside `j` and `k`, and typed without Alt on every Latin layout; `[` and `]` step through comments.
   { key: "h", act: "prev", label: "Previous file" },
   { key: "l", act: "next", label: "Next file" },
   { key: "s", act: "save", label: "Download markdown" },
   { key: "p", act: "print", label: "Download PDF" },
-  { key: "?", act: "help", label: "Show these keys" },
+  { key: "?", act: "help", label: "Keys" },
 ];
 
 export function action(press: Press): Action | null {

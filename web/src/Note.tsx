@@ -1,4 +1,5 @@
 import { useEffect } from "preact/hooks";
+import { sentence } from "./links.ts";
 
 /** A quiet line at the foot of the page, with one way to take back what it reports. */
 export interface Note {
@@ -28,7 +29,7 @@ export function Bar({ note, say }: Props) {
   }
   return (
     <div class="mt-note" role="alert">
-      <span>{note.text}</span>
+      <span>{sentence(note.text)}</span>
       <button
         type="button"
         class="mt-chip"
@@ -38,7 +39,7 @@ export function Bar({ note, say }: Props) {
           note.undo?.();
         }}
       >
-        {note.undo ? "Undo" : "Dismiss"}
+        {note.undo ? "Undo" : "Close"}
       </button>
     </div>
   );

@@ -21,11 +21,22 @@ interface Props {
   peek: (n: number) => void;
 }
 
-/** The picker, top right: undo and redo, every version newest first, and a name for the one on screen. */
+// How long "Saved" holds in place of "Save".
+const SAVED_MS = 1500;
+
+/** The picker, top right: every version newest first, and a name for the one on screen. */
 export function Versions({ doc, act, peek }: Props) {
   const pop = useRef<HTMLDivElement>(null);
   const [name, type] = useState("");
-  const at = doc.versions.findIndex((v) => v.n === doc.head);
+  const [saved, done] = useState(false);
+
+  useEffect(() => {
+    if (!saved) {
+      return;
+    }
+    const key = window.setTimeout(() => done(false), SAVED_MS);
+    return () => window.clearTimeout(key);
+  }, [saved]);
 
   function pick(n: number) {
     pop.current?.hidePopover();
@@ -34,8 +45,12 @@ export function Versions({ doc, act, peek }: Props) {
 
   function check(e: Event) {
     e.preventDefault();
+    if (!name.trim()) {
+      return;
+    }
     act({ op: "check", name });
     type("");
+    done(true);
   }
 
   return (
@@ -44,24 +59,6 @@ export function Versions({ doc, act, peek }: Props) {
         Versions
       </button>
       <div ref={pop} id="mt-versions" class="mt-versions" popover="auto">
-        <div class="mt-walk">
-          <button
-            type="button"
-            class="mt-chip"
-            disabled={at <= 0}
-            onClick={() => act({ op: "undo" })}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            class="mt-chip"
-            disabled={at === doc.versions.length - 1}
-            onClick={() => act({ op: "redo" })}
-          >
-            Redo
-          </button>
-        </div>
         <ol class="mt-list">
           {doc.versions.toReversed().map((v) => (
             <li key={v.n}>
@@ -87,8 +84,9 @@ export function Versions({ doc, act, peek }: Props) {
             aria-label="Checkpoint name"
             maxLength={80}
           />
-          <button type="submit" class="mt-chip" disabled={!name.trim()}>
-            Save
+          <button type="submit" class="mt-chip mt-swap" disabled={!name.trim() && !saved}>
+            <span aria-hidden={saved}>Save</span>
+            <span aria-hidden={!saved}>Saved</span>
           </button>
         </form>
       </div>
@@ -119,7 +117,7 @@ export function Peek({
     <main class="mt-doc mt-peek">
       <header class="mt-peek-bar">
         <h1 ref={title} tabIndex={-1}>
-          Since {label(v)}
+          Changes since {label(v).replace(/^Version/, "version")}
         </h1>
         <button
           type="button"
@@ -132,10 +130,10 @@ export function Peek({
           Restore
         </button>
       </header>
-      {hunks.length === 0 && <p class="mt-same">Same as the text on screen.</p>}
+      {hunks.length === 0 && <p class="mt-same">No changes since then.</p>}
       {hunks.map((h) => (
-        <section key={h.at} class="mt-hunk" aria-label={`Line ${h.at + 1}`}>
-          <span class="mt-at">Line {h.at + 1}</span>
+        <section key={h.at} class="mt-hunk" aria-label={`Ln ${h.at + 1}`}>
+          <span class="mt-at">Ln {h.at + 1}</span>
           {h.gone.map((line, i) => (
             <del key={`g${i}`}>{line || " "}</del>
           ))}

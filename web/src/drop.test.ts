@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blank } from "./apply.ts";
-import { admit, choose, named, texts, walk, type Entry, type Picked } from "./drop.ts";
-import { Fault, type Ctx } from "./wire.ts";
+import { admit, choose, fresh, texts, walk, type Entry, type Picked } from "./drop.ts";
+import { named } from "./render.ts";
+import { Fault, OTHER, type Ctx } from "./wire.ts";
 
 function ctx(now: number): Ctx {
   const count = { n: 0 };
@@ -42,7 +43,7 @@ const picks: [string, Picked[], number, string[], string[]][] = [
     [md("big.md", 1_000_001), md("a.md")],
     20,
     ["a.md"],
-    ["big.md is over 1000 kB, the most that opens here."],
+    ["big.md is over the 1000 kB limit."],
   ],
   [
     "more files than there is room for",
@@ -113,6 +114,39 @@ test("admit leaves an empty file out and says so", () => {
   const { all, notes } = admit(blank, [{ name: "a.md", text: " \n" }], ctx(1));
   assert.equal(all.docs.length, 0);
   assert.deepEqual(notes, ["a.md is empty, so it stays out."]);
+});
+
+test("admit over a lone empty untitled file puts the first new file in front, in its place", () => {
+  const start = fresh(blank, ctx(1), false);
+  assert.ok(!(start instanceof Fault));
+  const { all } = admit(
+    start.all,
+    [
+      { name: "a.md", text: "a\n" },
+      { name: "b.md", text: "b\n" },
+    ],
+    ctx(2),
+  );
+  assert.deepEqual(
+    all.docs.map((d) => d.name),
+    ["a.md", "b.md"],
+  );
+  assert.equal(all.front, all.docs[0]?.id);
+});
+
+test("fresh opens an empty untitled file in front", () => {
+  const out = fresh(blank, ctx(1), false);
+  assert.ok(!(out instanceof Fault));
+  assert.deepEqual(
+    [out.all.docs[0]?.name, out.all.docs[0]?.text, out.all.front],
+    ["untitled.md", "", out.all.docs[0]?.id],
+  );
+});
+
+test("fresh in a tab that only shows the session is a 409 fault", () => {
+  const out = fresh(blank, ctx(1), true);
+  assert.ok(out instanceof Fault);
+  assert.deepEqual([out.status, out.message], [409, OTHER]);
 });
 
 test("admit stops at 20 files and counts the rest", () => {

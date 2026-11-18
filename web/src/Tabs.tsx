@@ -81,8 +81,8 @@ function Strip({ docs, front, pick, add }: Props) {
           </button>
         ))}
       </div>
-      <button type="button" class="mt-chip mt-add" onClick={add} aria-keyshortcuts="o">
-        Add
+      <button type="button" class="mt-chip mt-add" onClick={add} aria-keyshortcuts="n">
+        New
       </button>
     </div>
   );
