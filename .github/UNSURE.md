@@ -366,3 +366,69 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] The card header holds label, status and Archive
   - alternative: Archive in a menu
   - why: it left the footer at two things; the header now has three.
+
+## 2026-11-18 — web-DRAFT.md (phase 3c)
+
+- [ ] `h` and `l` switch to the previous and next file, `1` to `9` jump to one
+  - alternative: `[` and `]` as the plan says, or `{` and `}`
+  - why: `[` and `]` belong to threads, and `{` needs Alt on German and French layouts.
+- [ ] The last closed file is a `spare` inside the session, brought back by a `back` op through `apply`
+  - alternative: `spare()` and `swap()` storage calls as planned
+  - why: one path for every change, and no database upgrade.
+- [ ] Closing a second file discards the first closed one for good, and the note names it
+  - alternative: keep every closed file, or ask before closing
+  - why: the spec allows one spare; Close asks no confirm because Undo brings the file back.
+- [ ] Events of a closed file carry `gone: <name>`, cleared when the file comes back
+  - alternative: reuse `name` on the event
+  - why: `name` was taken by checkpoint events; phase 5 should use the live name and fall back to `gone`.
+- [ ] The `link` option of `render` returns `{ path, hash }`
+  - alternative: a string, as the plan says
+  - why: the click needs the file and the heading apart.
+- [ ] Incoming names are cleaned: hidden and bidi characters removed, NFC, empty, `.` and `..` parts dropped, `\` read as `/`, at most 200 characters
+  - alternative: refuse an odd name
+  - why: a drop or a paste should open; a typed rename is still refused instead of cleaned.
+- [ ] A stored name that fails the rules is repaired on load with `tidy` then `unique`
+  - alternative: fault and refuse the session, or migration code
+  - why: sessions saved by the phase 3 build were erased on upgrade; old sessions can now show a different name than was stored.
+- [ ] A bad file or a bad spare is left out on load with a note, and the session is then saved without it
+  - alternative: refuse the whole session
+  - why: one bad record took up to 20 files with it; orphan version rows of the lost file stay in IndexedDB.
+- [ ] After a failed load nothing is written until a reload
+  - alternative: save over the store as before
+  - why: the old path erased the stored session; the note can be replaced by a later note.
+- [ ] Inside a dropped folder only text extensions are taken; hidden entries and `node_modules` are skipped without a note; a loose file is kept whatever its name
+  - alternative: any `text/*` type, or a note per skipped entry
+  - why: `.js` and `.css` filled the 20 slots before the markdown.
+- [ ] Names in a dropped folder are paths inside it, without the folder's own name unless other items came with it
+  - alternative: always keep the folder name
+  - why: links inside the folder resolve as written.
+- [ ] `news` also counts new agent threads, not only replies and text changes
+  - alternative: text changes only
+  - why: a new comment from the agent is news too.
+- [ ] A file the agent opens lands behind the front file with news 1
+  - alternative: bring it to the front
+  - why: the agent should not move what the person is reading.
+- [ ] A read-only second tab may switch the front locally; the change is never stored
+  - alternative: lock the front to the writing tab's
+  - why: reading other files harms nothing.
+- [ ] Edit mode carries over to the file switched to; a version view goes back to reading; scroll positions are kept in memory only
+  - alternative: always land in the read view, store scroll positions
+  - why: smallest behaviour; the owner should say if edit mode carrying over is wanted.
+- [ ] `meta` is cached per text and rendered html per file, each capped at 20
+  - alternative: no cache, or `content-visibility`
+  - why: a switch dropped by about a third; `content-visibility` makes block heights estimates that pin placement depends on.
+- [ ] A `\` or `/` in a paste heading becomes `-` in the file name
+  - alternative: read it as a folder path
+  - why: `# C:\temp` should not open inside a folder.
+- [ ] After a drop or paste the first new file comes to the front
+  - alternative: the last one, or stay on the current file
+  - why: the alphabetically last file in front read as random.
+- [ ] The menu hides "Open file" while the strip shows its Add chip
+  - alternative: keep both
+  - why: the menu had grown to eight items.
+- [ ] Two files beyond the plan, `drop.ts` and `tabs.ts`, and `App.tsx` split into `route.ts`, `session.ts`, `files.ts`, `listen.ts`, `Help.tsx`, `Note.tsx`
+  - alternative: keep it in `App.tsx`
+  - why: 642 lines was past what one can hold; the note component is named `Bar` to keep clear of the `Note` type.
+- [ ] First load grew by 3.75 kB gzip against the 2 kB box, and the box stays open
+  - alternative: cut a feature or move the strip to a lazy chunk
+  - why: honest trims are about 0.3 kB, and a lazy chunk only moves the bytes.

@@ -1280,29 +1280,29 @@ Files:
 
 Tests first:
 
-- [ ] Table: `resolve` for `other.md`, `./other.md`, `dir/other.md`, `../a.md` from `dir/b.md`, `other.md#h`, `#h`, `%20` in a name, a link with a scheme, a link starting with `/`, a link above the root.
-- [ ] Table: `slug` for plain words, punctuation, a repeat, an empty heading, non-Latin letters.
-- [ ] Table: `unique` gives `plan-2.md`, then `plan-3.md`, and keeps the directory.
-- [ ] `render` with a link function: a match carries `data-file`, a miss is a span and holds no `href`.
-- [ ] The attack fixture still leaves nothing live with the link option on.
-- [ ] `apply` `open` past 20 files is a Fault and changes nothing.
-- [ ] `apply` `rename` to a taken name is a Fault.
-- [ ] `apply` `close` removes the file's versions and its events stay deliverable with the old name.
-- [ ] An agent `put` on a background file raises its `news` by one, on the front file by none.
-- [ ] `front` sets `news` to 0.
-- [ ] Property, seeded: after any run of `open`, `close`, `rename`, names are unique and `front` names a file or the session is empty.
-- [ ] `save` then `load` gives back two files with their versions apart (fake IndexedDB).
+- [x] Table: `resolve` for `other.md`, `./other.md`, `dir/other.md`, `../a.md` from `dir/b.md`, `other.md#h`, `#h`, `%20` in a name, a link with a scheme, a link starting with `/`, a link above the root.
+- [x] Table: `slug` for plain words, punctuation, a repeat, an empty heading, non-Latin letters.
+- [x] Table: `unique` gives `plan-2.md`, then `plan-3.md`, and keeps the directory.
+- [x] `render` with a link function: a match carries `data-file`, a miss is a span and holds no `href`.
+- [x] The attack fixture still leaves nothing live with the link option on.
+- [x] `apply` `open` past 20 files is a Fault and changes nothing.
+- [x] `apply` `rename` to a taken name is a Fault.
+- [x] `apply` `close` removes the file's versions and its events stay deliverable with the old name.
+- [x] An agent `put` on a background file raises its `news` by one, on the front file by none.
+- [x] `front` sets `news` to 0.
+- [x] Property, seeded: after any run of `open`, `close`, `rename`, names are unique and `front` names a file or the session is empty.
+- [x] `save` then `load` gives back two files with their versions apart (fake IndexedDB).
 
 Accept:
 
-- [ ] Dropping a folder of 5 markdown files shows 5 tabs, in a real browser.
-- [ ] A click on `[x](other.md#usage)` brings `other.md` to the front and the heading into view.
-- [ ] A link to a file not in the session is muted text and cannot be clicked.
-- [ ] With one file there is no strip, and the page looks as before.
-- [ ] 20 tabs at 360 px wide: the strip scrolls, the page does not, the front tab is in view.
-- [ ] The mark appears without moving any tab, measured: the tab's box is the same before and after.
-- [ ] Reduced motion: the mark appears with no fade.
-- [ ] No one-sided border, no weight change on hover, in `tabs.css`.
+- [x] Dropping a folder of 5 markdown files shows 5 tabs, in a real browser.
+- [x] A click on `[x](other.md#usage)` brings `other.md` to the front and the heading into view.
+- [x] A link to a file not in the session is muted text and cannot be clicked.
+- [x] With one file there is no strip, and the page looks as before.
+- [x] 20 tabs at 360 px wide: the strip scrolls, the page does not, the front tab is in view.
+- [x] The mark appears without moving any tab, measured: the tab's box is the same before and after.
+- [x] Reduced motion: the mark appears with no fade.
+- [x] No one-sided border, no weight change on hover, in `tabs.css`.
 - [ ] Switching between two 200 kB files takes under 100 ms (assumed target, measure and report).
 - [ ] The strip, `links.ts` and the ops add at most 2 kB gzip to the first load (assumed target, report the figure).
 - [ ] Outcome: 3 of 3 people shown a session with a mark on a background tab open that tab without being told (the owner runs it).
@@ -1400,3 +1400,14 @@ One entry per phase, added by the orchestrator: date, phase, commit, first load 
   - first load gzip: 63.2 kB, editor chunk 97.8 kB (`gzip -c`)
   - tests: 295
   - note: threads in the read view; review found four faults (no text selection, dead keys in a card, silent draft loss, a confident wrong anchor on repeated lines), all fixed; placing 100 threads went from 268 ms a call to 0.1 ms after the first; `fresh(all, agent)` takes the agent's name, a change to the seam; agent glow unseen until phase 5; Chromium only
+- 2026-11-18, phase 3c
+  - commit: `59863c1`
+  - first load gzip: 66,951 bytes, editor chunk 97,833 bytes (`gzip -c`)
+  - tests: 406 as built, 450 after the fixes
+  - lines: `App.tsx` 353, split into `route.ts`, `session.ts`, `files.ts`, `listen.ts`, `Help.tsx`, `Note.tsx`
+  - note: files and tabs, built by Opus, reviewed by Fable
+  - review must-fixes, all fixed: M1 every file drop threw in Chromium, M2 a failed load wiped the store, M3 a key right after a switch acted on the previous file
+  - Codex B1 to B6 fixed in the same pass
+  - open boxes: switch under 100 ms (reviewer 92 ms, builder about 158 ms on a busy machine), first load grew 3.75 kB against 2 kB, the 3 of 3 people test
+  - not built: the glow when a changed file comes to the front
+  - Chromium only, no Firefox or Safari

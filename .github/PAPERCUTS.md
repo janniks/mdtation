@@ -147,3 +147,5 @@ Append-only detours / surprises that cost more than one attempt.
   - fix: keep the last text the editor emitted and skip the push when equal (`web/src/Edit.tsx`)
 - 2026-11-16: an IndexedDB save started during page unload does not survive in Chromium when it has to open the database first
   - keep one open connection and save early; do not rely on `pagehide`
+- 2026-11-18: the Write tool saved escape sequences for invisible characters (a bidi override, a line separator in a regex) as the raw characters, which broke `web/src/links.ts`
+  - check the bytes after writing such escapes, or write those lines with a script
