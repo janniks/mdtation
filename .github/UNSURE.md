@@ -432,3 +432,63 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] First load grew by 3.75 kB gzip against the 2 kB box, and the box stays open
   - alternative: cut a feature or move the strip to a lazy chunk
   - why: honest trims are about 0.3 kB, and a lazy chunk only moves the bytes.
+
+## 2026-11-18 — web-DRAFT.md (design pass, new document)
+
+- [ ] The system font stays, Inter is not bundled
+  - alternative: bundle one variable Inter file, about 48 kB unverified
+  - why: the owner has not ruled, and the fallback is SF Pro on a Mac.
+- [ ] The focus ring stays at full strength, removed only from the comment card, its textarea and the help dialog
+  - alternative: the site's 50% ring everywhere
+  - why: 50% is about 2 to 1 in light, under the 3 to 1 guideline.
+- [ ] Undo and Redo moved from the Versions popover to the More menu
+  - alternative: keys only
+  - why: the popover held three blocks, and a visible path should remain.
+- [ ] Undo and Redo are hidden in the menu when unavailable
+  - alternative: show them disabled
+  - why: a shorter menu; the owner may prefer a stable one.
+- [ ] Tables have no cell borders and a filled header row, header cells left-aligned
+  - alternative: keep the grid, keep centred headers
+  - why: the brief asks for fewer borders, and horizontal-only lines would be one-sided.
+- [ ] The column is 760 px
+  - alternative: stay at 820 px
+  - why: the brief says 760 to 880, and 820 gave 85 to 90 characters a line.
+- [ ] Deleted text in a diff uses the terminal's red, `light-dark(#a13c3c, #e8a3a3)`
+  - alternative: the site's brighter destructive red
+  - why: the brighter red was 3.53 to 1 in light.
+- [ ] The Add chip on the strip is "New" on click, and "Open a file" always shows in the More menu
+  - alternative: a two-item popover on the chip
+  - why: simpler and calmer; it reverses the phase 3c choice to hide "Open file" while the strip shows.
+- [ ] Any file opened as `untitled.md` gets an `auto` flag and follows its first heading until renamed by hand
+  - alternative: only files made with New, or never rename
+  - why: a few lines; it also covers a paste with no heading, a dropped file of that name, and agent puts.
+- [ ] The name follows each keystroke, so the tab label changes while a heading is typed
+  - alternative: rename when the burst closes or on leaving edit
+  - why: smallest code; it may read as restless.
+- [ ] An empty untouched untitled file is replaced when another opens over it, and closing it shows no note and keeps the old spare
+  - alternative: keep every file made
+  - why: empty files should not litter the strip.
+- [ ] Popover fades use the existing `mt-show` keyframe animation
+  - alternative: `@starting-style`, as the audit named
+  - why: the same 200 ms fade with less code.
+- [ ] Card header contrast was fixed by using the hint colour inside the card
+  - alternative: change the card fill
+  - why: the fill is shared with the highlighted paragraph; the two still merge.
+- [ ] The comment pin fill is 8%, 11% on hover
+  - alternative: the old 16% and 28% mix
+  - why: the mark passes 4.5 to 1 in light; the hover figure is from the script, not a browser run.
+- [ ] Archive sits in the card footer beside the hint and the send chip
+  - alternative: keep it in the head
+  - why: the audit asked for it; the footer now holds three things, which may break the never-three rule.
+- [ ] The editor looks for front matter only in the first 100 lines
+  - alternative: scan the whole text
+  - why: front matter is at the top, and paint runs often.
+- [ ] Documents stay in this browser until closed, with New to start one
+  - alternative: one session that ends with the tab, as the spec principle says
+  - why: the build already keeps them, and the owner asked for a new empty document; the spec text is not reworded yet.
+- [ ] The chat-app user comes first, so rich paste and the copy-out loop go before the agent connection
+  - alternative: the plan's order, agent connection first among the two
+  - why: the stated user downloads a PDF of a chat answer and has no shell; taken from the requirements trace, not from the owner.
+- [ ] "Download PDF" is the browser's print dialog for v1
+  - alternative: a PDF library that writes the file
+  - why: no bytes and no dependency; the owner said "download" and has not ruled.

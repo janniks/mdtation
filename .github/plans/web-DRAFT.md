@@ -1411,3 +1411,12 @@ One entry per phase, added by the orchestrator: date, phase, commit, first load 
   - open boxes: switch under 100 ms (reviewer 92 ms, builder about 158 ms on a busy machine), first load grew 3.75 kB against 2 kB, the 3 of 3 people test
   - not built: the glow when a changed file comes to the front
   - Chromium only, no Firefox or Safari
+- 2026-11-18, design pass and new document
+  - commit: `3cbc2ae`
+  - first load gzip: 67,277 bytes, editor chunk 97,979 bytes, CSS 4,718 bytes (`gzip -c`)
+  - tests: 469
+  - note: design audit items 1 to 30 and the wording pass applied, built by Opus; not reviewed yet
+  - Inter is not bundled, the system font stays
+  - new empty document from the empty screen, the tab strip, the menu and the `n` key; an untitled file follows its first heading until renamed
+  - measured: 0 px shift on Edit and Done, title moves 116 px on entering edit (was 181), the three low text pairs now pass 4.5 to 1
+  - still open: the comment card merges with the highlighted paragraph, fonts unseen on a Mac, Chromium only
