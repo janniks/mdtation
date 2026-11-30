@@ -194,7 +194,7 @@ Tabs: `Navigate`, `Comments`, `Text`, `Blocks`, `Settings and CLI`
 | click | Click any row to place the caret |
 | page | `^d` and `^u` page, `g` and `G` jump |
 | menu | A real menu bar, click or arrow across |
-| palette | `/` filters every command by title |
+| palette | `:` filters every command by title |
 | help | `?` lists every key |
 | narrow | Still readable at phone width |
 
@@ -305,7 +305,8 @@ The full-screen TUI runs under Bun. Under Node, mdtation renders to stdout inste
 | `C` | copy the comment as a block |
 | `[` `]` | previous, next comment |
 | `a` | show all comments |
-| `/` | command palette |
+| `/` | find in the file |
+| `:` | command palette (`:42` goes to line 42) |
 | `m` | hide or show the menu bar |
 | `?` | help |
 | `q` | quit (`^s` saves checkbox and frontmatter edits first) |
@@ -362,7 +363,7 @@ Format: `- name — Title — description`. Titles 2 to 5 words, descriptions 45
 - click — Click to place the caret — Click any row and the caret goes there. Handy when you spot a problem mid-page and want to comment on it without counting lines.
 - page — Page and jump keys — `^d` and `^u` move a page at a time, `g` and `G` jump to the top and bottom. Page Up and Page Down work too.
 - menu — A real menu bar — File, View, Navigate, Edit, Comments, Help. Click a menu or arrow across it. Every View toggle lives here, so nothing needs a memorised chord.
-- palette — Command palette — `/` opens a palette that filters every command by title as you type. Toggles that are already on read as Hide instead of Show, so you can see the current state.
+- palette — Command palette — `:` opens a palette that filters every command by title as you type. Toggles that are already on read as Hide instead of Show, so you can see the current state.
 - help — Help dialog — `?` lists every key and what it does. Close it and go on. The same catalog powers the menu bar and the palette, so the three never disagree.
 - narrow — Narrow terminals — Prose reflows and the menu bar collapses at phone width, so a tmux split or an SSH session on a small screen is still readable.
 
@@ -406,7 +407,7 @@ Format: `- name — Title — description`. Titles 2 to 5 words, descriptions 45
 - settings — Settings popup — File, Settings opens a popup with scroll margin, crumb depth, frontmatter default and archive retention. Arrow keys change a value. Everything is remembered in `settings.json`.
 - margin — Scroll margin — The number of rows kept between the caret and the screen edge, like vim's scrolloff. Set it in Settings. Higher keeps more context around the line you are reading.
 - crumb — Section crumb — A breadcrumb of the headings above the caret sits in the bar and goes into the copied block. Crumb depth in Settings limits how many levels show.
-- hidebar — Hide the menu bar — `m` hides the menu bar for a clean full-screen read. Everything stays reachable through `/` and `?`.
+- hidebar — Hide the menu bar — `m` hides the menu bar for a clean full-screen read. Everything stays reachable through `:` and `?`.
 - wide — Wide tables — Tables wider than the terminal are laid out across the whole document and cut with an ellipsis instead of wrapping, so columns stay aligned.
 - list — Print comments — `mdtation file.md --list` prints every live comment as markdown and exits. This is the line to put in an agent's prompt.
 - print — Render to stdout — `mdtation file.md --no-tui` writes the rendered document to stdout and exits. Use it in pipes, or under Node where the fullscreen TUI is not available.

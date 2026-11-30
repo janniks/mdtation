@@ -13,6 +13,7 @@ import type { Document, Heading } from "./document.ts";
 import { end as fence } from "./front.ts";
 import type { Viewport } from "./viewport.ts";
 import { paint, SGR, strip } from "./sgr.ts";
+import { mark } from "./search.ts";
 import { highlight } from "./syntax.ts";
 import { isRow, isSep, laid, rule } from "./table.ts";
 import { colWidth, displayWidth } from "./unicode.ts";
@@ -61,6 +62,8 @@ export interface RenderOptions {
   readonly highlight?: string;
   /** Lines that just changed on disk; their rows sit on the fading `bgNew` slab (needs `color`). */
   readonly fresh?: ReadonlySet<number>;
+  /** Find in the file: every hit of `query` is marked; the one at `at` on `line` is the current one. */
+  readonly find?: { readonly query: string; readonly line?: number; readonly at?: number };
 }
 
 /** Width (in columns) of the gutter prepended to every rendered line. */
@@ -172,17 +175,17 @@ function styleInline(text: string, opts: RenderOptions): string {
         return (keep ? label : label + " ") + paint(tint, SGR.dim, `(${u})`);
       }
       const inner = b1 ?? b2 ?? c ?? s ?? i1 ?? i2;
-      const body = keep ? m : inner;
+      const shown = keep ? m : inner;
       if (b1 !== undefined || b2 !== undefined) {
-        return paint(on, sgr(SGR.bold, SGR.yellow), body);
+        return paint(on, sgr(SGR.bold, SGR.yellow), shown);
       }
       if (c !== undefined) {
-        return paint(tint, SGR.gray, body);
+        return paint(tint, SGR.gray, shown);
       }
       if (s !== undefined) {
-        return paint(deco, SGR.strike, body);
+        return paint(deco, SGR.strike, shown);
       }
-      return paint(on, sgr(SGR.italic, SGR.magenta), body);
+      return paint(on, sgr(SGR.italic, SGR.magenta), shown);
     },
   );
 }
@@ -194,15 +197,15 @@ function styleList(raw: string, opts: RenderOptions): string | undefined {
     return undefined;
   }
   const color = opts.color === true;
-  const mark = paint(color, SGR.cyan, `${m[1]}${m[2]}`);
+  const bullet = paint(color, SGR.cyan, `${m[1]}${m[2]}`);
   const task = m[3]!.match(/^\[( |x|X)\] (.*)$/);
   if (!task) {
-    return `${mark} ${styleInline(m[3]!, opts)}`;
+    return `${bullet} ${styleInline(m[3]!, opts)}`;
   }
   const done = task[1] !== " ";
   const glyph = CHECKS[opts.check ?? 0]![done ? 1 : 0];
   const box = paint(color, done ? SGR.green : SGR.dim, glyph);
-  return `${mark} ${box} ${styleInline(task[2]!, opts)}`;
+  return `${bullet} ${box} ${styleInline(task[2]!, opts)}`;
 }
 
 /** Thematic break: three or more `-`, `*` or `_` on their own line. */
@@ -415,11 +418,22 @@ function cont(line: number, raw: string, doc: Document, opts: RenderOptions): st
   return "";
 }
 
+/** The styled line before wrapping: the laid-out table row, else the body; hits of `find` marked. */
+export function body(doc: Document, line: number, opts: RenderOptions, cols: number): string {
+  const row = tableRow(doc, line, opts);
+  const text =
+    row === null
+      ? bodyFor(line, doc.lines[line] ?? "", doc, opts, cols)
+      : styleTable(cut(row, cols), opts);
+  const f = opts.find;
+  return f ? mark(text, f.query, opts.color === true, f.line === line ? f.at : undefined) : text;
+}
+
 /** Display rows for one line: wrapped, with the hanging prefix on continuation rows. */
 export function flow(doc: Document, line: number, opts: RenderOptions, cols: number): string[] {
   const raw = doc.lines[line] ?? "";
   const lead = cont(line, raw, doc, opts);
-  const rows = wrapStyled(bodyFor(line, raw, doc, opts, cols), cols, bare(lead));
+  const rows = wrapStyled(body(doc, line, opts, cols), cols, bare(lead));
   return rows.map((r, i) => (i ? lead + r : r));
 }
 
@@ -451,7 +465,6 @@ export function render(doc: Document, vp: Viewport, opts: RenderOptions = {}): s
     // The cursor line's own rows sit on a slab; its inline notes keep theirs.
     const hot = (opts.highlight ?? "off") !== "off" && opts.color === true && i === vp.cursor;
     const fresh = opts.color === true && opts.fresh?.has(i) ? SGR.bgNew : "";
-    const row = tableRow(doc, i, opts);
     const number = blank.length
       ? paint(
           opts.color === true,
@@ -461,8 +474,8 @@ export function render(doc: Document, vp: Viewport, opts: RenderOptions = {}): s
           ).padStart(blank.length - 1) + " ",
         )
       : "";
-    // Tables never wrap: a too-wide row is cut so its columns stay aligned.
-    const chunks = row === null ? flow(doc, i, opts, cols) : [styleTable(cut(row, cols), opts)];
+    // Tables never wrap: `body` cuts a too-wide row so its columns stay aligned.
+    const chunks = flow(doc, i, opts, cols);
     const extras = opts.inline?.get(i) ?? [];
     // The caret sits on one row of the cursor line's block; other rows keep the plain gutter.
     const at = i === vp.cursor ? Math.min(opts.seg ?? 0, chunks.length + extras.length - 1) : 0;

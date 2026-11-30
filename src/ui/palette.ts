@@ -1,4 +1,4 @@
-/** `/` command palette: input on top, filtered items (default `COMMANDS`) below, ↵ runs the selected id.
+/** `:` command palette: input on top, filtered items (default `COMMANDS`) below, ↵ runs the selected id.
  * With `stay`, the palette stays open and re-reads `items` after each run (settings mode). */
 import {
   BoxRenderable,
@@ -119,8 +119,9 @@ export class Palette implements Overlay {
         }),
       );
     }
-    // Focus after the opening keypress finished dispatching, else `/` lands in the input.
-    queueMicrotask(() => this.input.focus());
+    // Focus now, so keys typed in the same burst (`:42` Enter) reach the input; the shell has
+    // already stopped the opening key with `preventDefault`, so it does not land there.
+    this.input.focus();
     this.draw();
   }
 

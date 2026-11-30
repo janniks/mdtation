@@ -60,11 +60,11 @@ The prompt is the existing centred `Prompt`, not live yet.
   - The saved comment resolves to `startLine === 4`.
   - The raw output holds the truecolor background of the current-match colour.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] Both new colours are at least 4.5 to 1 against the text drawn on them, in dark and light; the figures go in the log.
-  - [ ] Help shows `/` for Find in file and `:` for the palette (the first key is the one shown).
-  - [ ] `grep` finds no text that calls `/` the palette key in `README.md`, `src/` or the site copy.
-  - [ ] `scan` over a 5,000-line document is timed once under bun; the figure goes in the log. Above 16 ms: cache per document, query, options and width. Below: no cache.
+  - [x] All tests above pass.
+  - [x] Both new colours are at least 4.5 to 1 against the text drawn on them, in dark and light; the figures go in the log.
+  - [x] Help shows `/` for Find in file and `:` for the palette (the first key is the one shown).
+  - [x] `grep` finds no text that calls `/` the palette key in `README.md`, `src/` or the site copy.
+  - [x] `scan` over a 5,000-line document is timed once under bun; the figure goes in the log. Above 16 ms: cache per document, query, options and width. Below: no cache.
 - Changeset line: "Changed: `/` now finds in the file, as in less and vim, and the command palette moved to `:`; `:42` still goes to line 42. Every match is highlighted; lowercase ignores case, a capital makes it exact."
 
 ## Slice 2: `n`, `N` and Escape
@@ -127,3 +127,10 @@ The prompt is the existing centred `Prompt`, not live yet.
 ## Log
 
 Append one bullet per commit: date, slice, commit, note.
+
+- 2026-11-30, keys, `docs(search): key map decided, palette moves to colon`: `/` find, `n`/`N`, Escape, `:` palette with `:42`; no `p`.
+- 2026-11-30, slice 1, `feat(search): slash finds in the file, palette moves to colon`.
+  - Contrast against `text`: dark `#2e4a5e` 7.45, `#3f6a88` 4.63; light `#d3e3f1` 10.25, `#9cc2e4` 7.20.
+  - `scan` over 5,000 lines of `test/tour.md` under bun: 21 to 24 ms, so the plain text is cached; cached 0.6 to 0.9 ms.
+  - The palette input focuses at once, so `:42` Enter in one burst works (PAPERCUTS).
+  - PTY suite: run with `node --import tsx --test test/tui.test.ts`; under `npm test` it skips (`node_modules/.bin/bun` shim).

@@ -538,3 +538,21 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] The second `g` of `42gg` is swallowed; any other key ends that pardon.
   - alternative: let it run, so `42gg` goes to the top.
   - why: vim readers type `42gg`; `less` readers type `42g`; both must reach line 42.
+
+## 2026-11-30 — specs/search.md
+
+- [ ] `Go to line` from the palette by name opens the palette again, empty, with the hint `type a line number…`
+  - alternative: a separate one-field prompt, as before
+  - why: the owner said the standalone prompt goes; the palette already turns digits into the one `Go to line N` row.
+- [ ] The palette input takes focus at once, not after the opening key
+  - alternative: keep the microtask focus and send `:42` in two bursts
+  - why: with the microtask, `:42` Enter typed in one burst lost the digits and ran Save; the shell's `preventDefault` already keeps `:` out of the input.
+- [ ] The recording tapes under `site/rec/tapes/` open the palette with `:` now
+  - alternative: leave them until the gifs are re-recorded
+  - why: a tape that sends `/` would open Find and type into it on the next recording.
+- [ ] `flow()` returns the laid-out table row for a table line (the `body` that `render` draws)
+  - alternative: keep `flow` on the raw source for tables, as before
+  - why: one path for the screen and the search; a comment quote on a table row is the cut row now.
+- [ ] The plain rendered text for search is cached per document, options, width and first line
+  - alternative: no cache
+  - why: the plan's rule; a scan of 5,000 lines took 21 to 24 ms uncached under bun, 0.6 to 0.9 ms cached.

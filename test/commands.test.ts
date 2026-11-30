@@ -42,7 +42,9 @@ describe("commands", () => {
         ["q", "quit"],
         ["ctrl+c", "quit"],
         ["ctrl+s", "save"],
-        ["/", "palette"],
+        [":", "palette"],
+        ["/", "search"],
+        ["o", "outline"],
         ["c", "comment"],
         ["shift+c", "copy"],
         ["[", "prevComment"],
@@ -52,6 +54,12 @@ describe("commands", () => {
       for (const [key, id] of cases) {
         assert.equal(matchKey(key)?.id, id, `${key} -> ${id}`);
       }
+    });
+
+    test("go to line has no key and no chord is listed twice", () => {
+      assert.deepEqual(COMMANDS.find((c) => c.id === "goto")?.keys, []);
+      const keys = COMMANDS.flatMap((c) => c.keys);
+      assert.equal(new Set(keys).size, keys.length);
     });
 
     test("unknown chord yields nothing", () => {

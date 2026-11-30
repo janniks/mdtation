@@ -2,7 +2,8 @@ import { strict as assert } from "node:assert";
 import { test, describe } from "node:test";
 import { createViewport } from "../src/core/viewport.ts";
 import { parseDocument } from "../src/core/document.ts";
-import { gutter, hidden, render, span } from "../src/core/renderer.ts";
+import { body, flow, gutter, hidden, render, span } from "../src/core/renderer.ts";
+import { slab } from "../src/core/search.ts";
 import { SGR, strip } from "../src/core/sgr.ts";
 
 // No trailing newline -> 8 clean lines, easy to assert exactly.
@@ -398,4 +399,69 @@ test("fresh lines sit on the change slab, the cursor line keeps its own", () => 
   assert.ok(
     !render(doc, createViewport(0, 0, 10, 3), { fresh: new Set([1]) })[1]!.includes("\x1b"),
   );
+});
+
+const find = (query: string, line?: number, at?: number) => ({ query, line, at });
+
+describe("find in the file", () => {
+  test("marks hidden: `bold word` matches `**bold** word`", () => {
+    const doc = parseDocument("a **bold** word");
+    const text = body(doc, 0, { marks: false, color: true, find: find("bold word") }, 80);
+    assert.ok(text.includes(SGR.bgHit));
+    assert.equal(
+      strip(body(doc, 0, { marks: true, find: find("bold word") }, 80)),
+      "a **bold** word",
+    );
+    assert.ok(
+      !body(doc, 0, { marks: true, color: true, find: find("bold word") }, 80).includes(SGR.bgHit),
+    );
+  });
+
+  test("flow on: a query across two source lines matches on the paragraph's first line", () => {
+    const doc = parseDocument("One sentence ends.\nTwo starts here.");
+    const opts = { flow: true, color: true, find: find("ends. two") };
+    assert.ok(body(doc, 0, opts, 80).includes(SGR.bgHit));
+    assert.equal(hidden(doc, 1, opts), true);
+    assert.ok(!body(doc, 0, { ...opts, flow: false }, 80).includes(SGR.bgHit));
+  });
+
+  test("links hidden: the target does not match", () => {
+    const doc = parseDocument("see [docs](https://example.com/page)");
+    assert.ok(body(doc, 0, { color: true, find: find("example") }, 80).includes(SGR.bgHit));
+    assert.ok(
+      !body(doc, 0, { color: true, links: false, find: find("example") }, 80).includes(SGR.bgHit),
+    );
+  });
+
+  test("a hit across a wrap marks both rows; the row count does not change", () => {
+    const doc = parseDocument("aaaa bbbb cccc dddd");
+    const opts = { color: true, find: find("bbbb cccc") };
+    const rows = flow(doc, 0, opts, 10);
+    assert.equal(rows.length, flow(doc, 0, { color: true }, 10).length);
+    assert.ok(rows[0]!.includes(SGR.bgHit) && rows[1]!.includes(SGR.bgHit));
+    assert.deepEqual(rows.map(strip), flow(doc, 0, {}, 10));
+  });
+
+  test("table rows are searched as laid out and cut", () => {
+    const doc = parseDocument("| a | needle |\n| - | - |\n| b | c |");
+    assert.ok(body(doc, 0, { color: true, find: find("needle") }, 80).includes(SGR.bgHit));
+    assert.ok(!body(doc, 0, { color: true, find: find("needle") }, 8).includes(SGR.bgHit));
+  });
+
+  test("color off: the hit is underlined, no background code", () => {
+    const doc = parseDocument("a needle");
+    const text = body(doc, 0, { find: find("needle", 0, 2) }, 80);
+    assert.ok(text.includes(slab(false, true)));
+    assert.ok(!text.includes(SGR.bgHit) && !text.includes(SGR.bgCur));
+  });
+
+  test("the current hit is on the stronger slab in the frame", () => {
+    const doc = parseDocument("needle\nneedle");
+    const out = render(doc, createViewport(0, 0, 40, 5), {
+      color: true,
+      find: find("needle", 1, 0),
+    });
+    assert.ok(out[0]!.includes(SGR.bgHit) && !out[0]!.includes(SGR.bgCur));
+    assert.ok(out[1]!.includes(SGR.bgCur));
+  });
 });

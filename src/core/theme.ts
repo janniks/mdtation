@@ -40,6 +40,9 @@ const dark = {
     // Fresh text and fresh notes: a soft green that fades back to the page and the comment slab.
     41: "#27332a",
     42: "#3b4a38",
+    // Search hits, blue so they never read as the yellow comment mark; text on them is 7.4 and 4.6 to 1.
+    44: "#2e4a5e",
+    45: "#3f6a88",
   } as Record<number, string>,
 };
 
@@ -74,7 +77,16 @@ const light: typeof dark = {
     96: "#28736a",
     97: "#182216",
   },
-  bg: { 40: "#e5ebdf", 41: "#e3efd9", 42: "#cfe2c3", 43: "#e9d28a", 100: "#edf0e8" },
+  bg: {
+    40: "#e5ebdf",
+    41: "#e3efd9",
+    42: "#cfe2c3",
+    43: "#e9d28a",
+    // Search hits: text on them is 10.3 and 7.2 to 1.
+    44: "#d3e3f1",
+    45: "#9cc2e4",
+    100: "#edf0e8",
+  },
 };
 
 /** Ms between two frames of an animation. */

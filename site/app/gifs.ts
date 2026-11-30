@@ -11,7 +11,7 @@ export const GIFS = [
       [
         "menus",
         "Menu bar and command palette",
-        "File, View, Navigate, Edit, Comments, Help in a real menu bar. `/` filters the same commands by title. Toggles that are already on read as Hide.",
+        "File, View, Navigate, Edit, Comments, Help in a real menu bar. `:` filters the same commands by title. Toggles that are already on read as Hide.",
       ],
       [
         "narrow",
@@ -156,7 +156,7 @@ export const GIFS = [
       [
         "hidebar",
         "Hide the menu bar",
-        "`m` hides the menu bar for a clean full-screen read. Everything stays reachable through `/` and `?`.",
+        "`m` hides the menu bar for a clean full-screen read. Everything stays reachable through `:` and `?`.",
       ],
       [
         "wide",

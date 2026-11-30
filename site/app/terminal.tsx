@@ -106,7 +106,7 @@ export function Terminal() {
             <span>
               <span className="text-foreground">c</span> comment{" "}
               <span className="text-foreground">C</span> copy{" "}
-              <span className="text-foreground">/</span> palette{" "}
+              <span className="text-foreground">:</span> palette{" "}
               <span className="text-foreground">?</span> help
             </span>
           </div>

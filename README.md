@@ -68,7 +68,8 @@ MDTATION_THEME=light mdtation plans/auth.md
 | `C` | copy the comment as a reference |
 | `[` `]` | previous, next comment |
 | `a` | show all comments |
-| `/` | command palette |
+| `/` | find in the file |
+| `:` | command palette (`:42` goes to line 42) |
 | `m` | hide or show the menu bar |
 | `?` | help |
 | `q` | quit (`^s` saves checkbox and frontmatter edits first) |

@@ -154,3 +154,7 @@ Append-only detours / surprises that cost more than one attempt.
   - In PTY tests, `j` from a line with an inline note lands on the note row, not the next line; pick lines without notes.
 - 2026-11-30: `fix/void` was rewritten after `feat/counts` was rebased on it; a plain `git rebase fix/void` replayed its old commits and conflicted.
   - Fix: `git rebase --onto fix/void <old fix/void head>`.
+- 2026-11-30: the palette focused its input in a microtask, so `:42` Enter written in one burst lost `42` and Enter ran the first row (Save).
+  - OpenTUI dispatches every key of one read before microtasks run.
+  - Fix: focus at once; the shell's `preventDefault` on the opening key already keeps it out of the input.
+  - PTY tests that type a whole command in one burst catch this class; the old tests split the burst.

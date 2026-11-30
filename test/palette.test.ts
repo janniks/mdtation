@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 import { COMMANDS } from "../src/core/commands.ts";
-import { filter, rows } from "../src/core/palette.ts";
+import { filter, jump, rows } from "../src/core/palette.ts";
 
 const CAT = [
   { id: "quit", title: "Quit", category: "File", keys: ["q"] },
@@ -26,6 +26,18 @@ describe("palette", () => {
     assert.deepEqual(ids("p"), ["pageDown", "top", "copy"]);
     assert.deepEqual(ids("commen"), ["comment", "copy"]);
     assert.deepEqual(ids("pagedown"), ["pageDown"]);
+  });
+
+  test("a digits-only query is one go-to-line row", () => {
+    assert.deepEqual(jump(" 42 "), {
+      id: ":42",
+      title: "Go to line 42",
+      category: "Cursor",
+      keys: [],
+    });
+    for (const q of ["", "  ", "4a", "-3", "+3", "1e2", "4.5", "go"]) {
+      assert.equal(jump(q), undefined, q);
+    }
   });
 
   test("is case-insensitive and drops misses", () => {

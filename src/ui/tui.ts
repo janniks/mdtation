@@ -61,7 +61,17 @@ import { crumb } from "../core/crumb.ts";
 import { near, rows as outline } from "../core/outline.ts";
 import { loadConfig } from "../core/config.ts";
 import { hint, menus, specs, step } from "../core/menu.ts";
-import { flow, gutter, hidden, render as renderFrame, span, statusBar } from "../core/renderer.ts";
+import {
+  body,
+  flow,
+  gutter,
+  hidden,
+  render as renderFrame,
+  span,
+  statusBar,
+} from "../core/renderer.ts";
+import { filter, jump as row } from "../core/palette.ts";
+import { scan, slab, step as hop, type Hit } from "../core/search.ts";
 import {
   clampViewport,
   createViewport,
@@ -269,6 +279,10 @@ export class TuiShell {
   private ids = new Map<number, string[]>();
   /** Where and when the body was last clicked, for `again()`. */
   private tap = { at: 0, line: -1, seg: -1 };
+  /** The search: its query, and the current hit once a jump landed on one. */
+  private find?: { query: string; line?: number; at?: number };
+  /** Plain rendered text per line for `hits`, and what it was rendered for. */
+  private plain?: { doc: Document; key: string; text: string[] };
 
   get vp(): Viewport {
     return this.view;
@@ -916,6 +930,7 @@ export class TuiShell {
       renderFrame(this.doc, this.view, {
         ...opts,
         fresh: this.glow?.lines,
+        find: this.find,
         markers: markers(this.store, this.doc),
         seg: this.seg,
       }).join("\n"),
@@ -1152,6 +1167,58 @@ export class TuiShell {
     this.go(line);
   }
 
+  /** The command palette; a digits-only query is the one row `Go to line N`. */
+  private palette(tip?: string): void {
+    const items = () => verbs(COMMANDS, this.on, this.pick);
+    this.open(
+      new Palette(
+        this.renderer,
+        (x) => (x.startsWith(":") ? this.jump(x.slice(1)) : this.run(x)),
+        () => this.close(),
+        { items, hint: tip, rank: (q) => [row(q) ?? filter(items(), q)].flat() },
+      ),
+    );
+  }
+
+  /** Hits of `query` in the view as drawn: what has no cell on screen does not match. */
+  private hits(query: string): Hit[] {
+    const opts = { ...this.lay(), inline: undefined };
+    const cols = Math.max(1, this.view.width - gutter(this.doc, opts));
+    const first = this.view.first ?? 0;
+    // Rendering every line takes about 20 ms on 5,000 lines; the plain text is kept until the view changes.
+    const key = JSON.stringify([opts, cols, first]);
+    if (this.plain?.doc !== this.doc || this.plain.key !== key) {
+      this.plain = {
+        doc: this.doc,
+        key,
+        text: this.doc.lines.map((_, l) =>
+          l < first || hidden(this.doc, l, opts) ? "" : strip(body(this.doc, l, opts, cols)),
+        ),
+      };
+    }
+    const text = this.plain.text;
+    return scan(text.length, (l) => text[l]!, query);
+  }
+
+  /** Make `h` the current hit and put the caret on its wrap row. On screen the page stays;
+   * off screen its row lands where the caret is (or on top, by `land`). */
+  private reach(h: Hit): void {
+    this.find = { query: this.find?.query ?? "", line: h.line, at: h.at };
+    const opts = { ...this.lay(), find: this.find };
+    const cols = Math.max(1, this.view.width - gutter(this.doc, opts));
+    const code = slab(opts.color === true, true);
+    const seg = Math.max(
+      0,
+      flow(this.doc, h.line, opts, cols).findIndex((r) => r.includes(code)),
+    );
+    const g = gap(this.top(), { line: h.line, seg }, this.spans(opts), this.view.height);
+    if (g >= 0 && g < this.view.height) {
+      this.go(h.line, seg, "follow");
+    } else {
+      this.go(h.line, seg, "hold", this.prefs.land === "cursor" ? (this.row ?? 0) : 0);
+    }
+  }
+
   /** Run a command by id; `n` is the count typed before its key, if any. */
   private run(id: string, n: number | null = null): void {
     // A split palette row `<cycler>=<index>` sets that value directly.
@@ -1165,10 +1232,25 @@ export class TuiShell {
     const total = this.doc.lines.length;
     switch (id) {
       case "goto":
+        this.palette("type a line number…");
+        return;
+      case "search":
         this.open(
           new Prompt(this.renderer, {
-            title: "Go to line",
-            submit: (text) => this.jump(text),
+            title: "Find",
+            submit: (q) => {
+              if (!q) {
+                return;
+              }
+              this.find = { query: q };
+              const hits = this.hits(q);
+              const at = hop(hits, { line: this.view.cursor, at: -1 }, 1).i;
+              if (at < 0) {
+                this.draw("NO MATCH");
+                return;
+              }
+              this.reach(hits[at]!);
+            },
             close: () => this.close(),
           }),
         );
@@ -1210,16 +1292,7 @@ export class TuiShell {
         this.open(new Help(this.renderer, () => this.close()));
         return;
       case "palette":
-        this.open(
-          new Palette(
-            this.renderer,
-            (x) => this.run(x),
-            () => this.close(),
-            {
-              items: () => verbs(COMMANDS, this.on, this.pick),
-            },
-          ),
-        );
+        this.palette();
         return;
       case "comment":
         this.comment(undefined, this.slice());

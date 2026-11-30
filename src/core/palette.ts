@@ -20,6 +20,14 @@ export function filter(commands: readonly Command[], query: string): Command[] {
     .map((x) => x.c);
 }
 
+/** A digits-only query is a line number: the one `Go to line N` row, else undefined. */
+export function jump(query: string): Command | undefined {
+  const q = query.trim();
+  return /^[0-9]+$/.test(q)
+    ? { id: `:${q}`, title: `Go to line ${q}`, category: "Cursor", keys: [] }
+    : undefined;
+}
+
 export interface Row {
   readonly category: string;
   readonly items: { readonly title: string; readonly hint: string }[];

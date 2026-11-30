@@ -100,17 +100,17 @@ for (const [mode, index] of [
       "# Header\nAlpha beta\nGamma delta\n- [ ] task\n| A | B |\n| - | - |\n| a | b |",
     );
     const keys: Key[] = [
-      [1500, "/"],
+      [1500, ":"],
       [300, `show ${mode === "off" ? "relative" : mode} line numbers\\r`],
     ];
     // Set a visible mode before hiding, so off also exercises persistence.
     if (!index) {
-      keys.push([300, "/"], [300, "hide line numbers\\r"]);
+      keys.push([300, ":"], [300, "hide line numbers\\r"]);
     }
     const width = index ? 4 : 2;
     // Column clicks need the pipes on screen; inline notes would shift the rows below.
-    keys.push([300, "/"], [300, "show table pipes\\r"]);
-    keys.push([300, "/"], [300, "hide own comments inline\\r"]);
+    keys.push([300, ":"], [300, "show table pipes\\r"]);
+    keys.push([300, ":"], [300, "hide own comments inline\\r"]);
     keys.push(
       [400, "\\033[<0;2;4M"],
       [200, `\\033[<32;${width + 6};5M`],
@@ -152,7 +152,7 @@ test(
     const { home } = tui(
       file,
       [
-        [1500, "/"],
+        [1500, ":"],
         [300, "flow paragraphs\\r"],
         [400, "1jc"],
         [300, "first segment\\r"],
@@ -334,15 +334,16 @@ test("go to source line 3, comment, quit", { skip: !usable }, () => {
   );
 });
 
-test("cancelled, empty, and invalid jumps preserve the cursor", { skip: !usable }, () => {
+test("cancelled and invalid jumps preserve the cursor", { skip: !usable }, () => {
   const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
   writeFileSync(file, "# T\n\nLast line");
   const { raw, home } = tui(file, [
     [1500, "G:1"],
     [400, "\\033"],
-    [400, ":\\r"],
-    [400, ":   \\r"],
     [400, ":1e2\\r"],
+    [400, "\\033"],
+    [400, ":-1\\r"],
+    [400, "\\033"],
     [400, "c"],
     [400, "still last\\r"],
     [1000, "q"],
@@ -350,8 +351,8 @@ test("cancelled, empty, and invalid jumps preserve the cursor", { skip: !usable 
   const store = CommentStore.fromJSON(
     JSON.parse(readFileSync(join(home, "comments", basename(path(file))), "utf-8")),
   );
-  // The renderer emits changed cells only; some letters from VIEW stay in place.
-  assert.match(stripVTControlCharacters(raw), /INVALID/);
+  // A query that is not a line number filters commands: nothing matches and Enter does nothing.
+  assert.match(stripVTControlCharacters(raw), /no matches/);
   assert.equal(store.live().length, 1);
   assert.equal(store.live()[0]!.text, "still last");
   assert.equal(
@@ -369,7 +370,7 @@ test(
     const { raw, home } = tui(
       file,
       [
-        [1500, "/"],
+        [1500, ":"],
         [400, "go to line\\r"],
         [400, "6\\r"],
         [400, "c"],
@@ -387,7 +388,8 @@ test(
       JSON.parse(readFileSync(join(home, "comments", basename(path(file))), "utf-8")),
     );
     const doc = parseDocument(readFileSync(file, "utf-8"));
-    assert.match(stripVTControlCharacters(raw), /Go to line +:/);
+    assert.match(stripVTControlCharacters(raw), /Command palette +:/);
+    assert.match(stripVTControlCharacters(raw), /Find in file +\//);
     assert.deepEqual(
       store.live().map((c) => [c.text, store.resolve(c.anchor, doc)?.startLine]),
       [
@@ -437,3 +439,47 @@ test("d archives the thread under the cursor", { skip: !usable }, () => {
     .map((e) => e.what);
   assert.deepEqual(events, ["new", "archive"]);
 });
+
+/** Live comments as `[text, source line]`. */
+function saved(home: string, file: string): [string, number | undefined][] {
+  const store = CommentStore.fromJSON(
+    JSON.parse(readFileSync(join(home, "comments", basename(path(file))), "utf-8")),
+  );
+  const doc = parseDocument(readFileSync(file, "utf-8"));
+  return store.live().map((c) => [c.text, store.resolve(c.anchor, doc)?.startLine]);
+}
+
+test(
+  "find a word with `/` and through the palette; `:42` goes to line 42",
+  { skip: !usable },
+  () => {
+    const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+    const lines = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} plain text`);
+    lines[4] = "Line 5 has the needle";
+    writeFileSync(file, lines.join("\n"));
+    const { raw, home } = tui(file, [
+      [1500, "/"],
+      [300, "needle"],
+      [300, "\\r"],
+      [400, "c"],
+      [300, "by slash\\r"],
+      [400, "g:"],
+      [300, "find in\\r"],
+      [300, "needle\\r"],
+      [400, "c"],
+      [300, "by palette\\r"],
+      [400, ":"],
+      [300, "42\\r"],
+      [400, "c"],
+      [300, "line 42\\r"],
+      [600, "q"],
+    ]);
+    assert.deepEqual(saved(home, file), [
+      ["by slash", 4],
+      ["by palette", 4],
+      ["line 42", 41],
+    ]);
+    // The current hit sits on its own slab (#3f6a88 in the dark palette).
+    assert.match(raw, /48;2;63;106;136/);
+  },
+);

@@ -35,7 +35,7 @@ export interface Command {
 export const COMMANDS = [
   { id: "save", title: "Save", category: "File", keys: ["ctrl+s"] },
   { id: "reload", title: "Reload", category: "File", keys: [] },
-  { id: "palette", title: "Command palette", category: "File", keys: ["/"], group: "Tools" },
+  { id: "palette", title: "Command palette", category: "File", keys: [":"], group: "Tools" },
   { id: "settings", title: "Settings", category: "File", keys: [], group: "Tools" },
   { id: "quit", title: "Quit", category: "File", keys: ["q", "ctrl+c"], group: " " },
   {
@@ -128,9 +128,10 @@ export const COMMANDS = [
   { id: "scrollUp", title: "Alternate up", category: "Navigate", keys: ["ctrl+y"], menu: false },
   { id: "top", title: "Top", category: "Navigate", keys: ["g"], menu: false },
   { id: "bottom", title: "Bottom", category: "Navigate", keys: ["shift+g"], menu: false },
-  // Digit counts for vertical movement are owned by the shell.
-  { id: "goto", title: "Go to line", category: "Cursor", keys: [":"], menu: false },
+  // Digit counts for vertical movement are owned by the shell. Go to line lives in the palette: `:42`.
+  { id: "goto", title: "Go to line", category: "Cursor", keys: [], menu: false },
   { id: "outline", title: "Go to section", category: "Cursor", keys: ["o"], menu: false },
+  { id: "search", title: "Find in file", category: "Cursor", keys: ["/"], menu: false },
   { id: "comment", title: "New comment", category: "Comments", keys: ["c"] },
   { id: "edit", title: "Edit comment", category: "Comments", keys: ["e"] },
   { id: "reply", title: "Reply", category: "Comments", keys: ["r"] },
@@ -219,6 +220,7 @@ export const HANDLERS: { readonly [K in CommandId]: CmdHandler } = {
   scrollDown: () => ({}),
   scrollUp: () => ({}),
   outline: () => ({}),
+  search: () => ({}),
   quit: () => ({ quit: true }),
   save: () => ({}),
   reload: () => ({}),

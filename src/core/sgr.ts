@@ -25,6 +25,9 @@ export const SGR = {
   // Slabs under text and notes that just changed on disk; the shell fades them out.
   bgNew: "\x1b[41m",
   bgNote: "\x1b[42m",
+  // Find in the file: every hit, and the current one on a stronger slab.
+  bgHit: "\x1b[44m",
+  bgCur: "\x1b[45m",
 } as const;
 
 /** `s` wrapped in `sgr` + reset, or untouched when `on` is false. */
