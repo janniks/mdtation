@@ -559,3 +559,48 @@ test("the find prompt searches as you type; Escape goes back", { skip: !usable }
     ["earlier", 5],
   ]);
 });
+
+test(
+  "a count before n steps that many matches; Escape after a count keeps the highlight",
+  { skip: !usable },
+  () => {
+    const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+    const lines = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} plain text`);
+    for (const i of [2, 5, 8]) lines[i] = `Line ${i + 1} has a needle`;
+    writeFileSync(file, lines.join("\n"));
+    const { raw, home } = tui(file, [
+      [1500, "/"],
+      [300, "needle"],
+      [300, "\\r"],
+      [400, "2n"],
+      [300, "c"],
+      [300, "two on\\r"],
+      [400, "2n"],
+      [400, "2N"],
+      [300, "c"],
+      [300, "two back\\r"],
+      [400, "5\\033"],
+      [400, "G"],
+      [400, "g"],
+      [400, "c"],
+      [300, "lit\\r"],
+      [400, "N"],
+      [400, "\\033"],
+      [400, "G"],
+      [400, "g"],
+      [600, "q"],
+    ]);
+    assert.deepEqual(saved(home, file), [
+      ["two on", 8],
+      ["two back", 8],
+      ["lit", 0],
+    ]);
+    // `2N` and the last `N` wrap (only changed cells are written, so look for `WRAPP`).
+    const wraps = [...raw.matchAll(/WRAPP/g)].map((m) => m.index);
+    const slab = /48;2;46;74;94|48;2;63;106;136/;
+    // Between them the count's Escape left the slabs, and the repaint after `g` wrote them.
+    assert.match(raw.slice(wraps.at(-2), raw.indexOf("lit", wraps.at(-2))), slab);
+    // After the last `N` a plain Escape clears them: the repaint after `G` and `g` writes none.
+    assert.doesNotMatch(raw.slice(wraps.at(-1)), slab);
+  },
+);

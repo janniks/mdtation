@@ -70,7 +70,7 @@ import {
   span,
   statusBar,
 } from "../core/renderer.ts";
-import { filter, jump as row } from "../core/palette.ts";
+import { filter, jump as numbered } from "../core/palette.ts";
 import { scan, slab, step as hop, type Hit } from "../core/search.ts";
 import {
   clampViewport,
@@ -1184,7 +1184,7 @@ export class TuiShell {
         this.renderer,
         (x) => (x.startsWith(":") ? this.jump(x.slice(1)) : this.run(x)),
         () => this.close(),
-        { items, hint: tip, rank: (q) => [row(q) ?? filter(items(), q)].flat() },
+        { items, hint: tip, rank: (q) => [numbered(q) ?? filter(items(), q)].flat() },
       ),
     );
   }
@@ -1228,9 +1228,10 @@ export class TuiShell {
     }
   }
 
-  /** Step to the next (`dir` 1) or previous hit: from the current one while the caret is on its
-   * line, else from the caret line. The badge says where it landed. */
-  private hunt(dir: 1 | -1): void {
+  /** Step `n` hits forward (`dir` 1) or back: from the current one while the caret is on its
+   * line, else from the caret line. Stops once back on the first hit it reached. The badge says
+   * where it landed, and `WRAPPED` if any step went past an end. */
+  private hunt(dir: 1 | -1, n = 1): void {
     const q = this.query;
     if (!q) {
       this.draw("NO SEARCH");
@@ -1243,10 +1244,16 @@ export class TuiShell {
       f.at !== undefined && f.line === this.view.cursor
         ? { line: f.line, at: f.at }
         : { line: this.view.cursor, at: -1 };
-    const s = hop(hits, from, dir);
+    let s = hop(hits, from, dir);
     if (s.i < 0) {
       this.draw("NO MATCH");
       return;
+    }
+    const first = s.i;
+    for (let k = 1; k < n; k++) {
+      const t = hop(hits, hits[s.i]!, dir);
+      s = { i: t.i, wrapped: s.wrapped || t.wrapped };
+      if (t.i === first) break;
     }
     this.reach(hits[s.i]!, q);
     // `go` already landed the caret; holding its row keeps the page where it is.
@@ -1312,7 +1319,7 @@ export class TuiShell {
       }
       case "next":
       case "prev":
-        this.hunt(id === "next" ? 1 : -1);
+        this.hunt(id === "next" ? 1 : -1, n ?? 1);
         return;
       case "clear":
         this.find = undefined;

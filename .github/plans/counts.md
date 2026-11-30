@@ -1,7 +1,7 @@
 # Counts
 
 Spec: `.github/specs/counts.md`.
-Rename this file to `counts-RUNNING.md` when the build starts.
+Renamed back to `counts.md` when the build was done.
 
 ## Before the first slice
 
@@ -77,6 +77,8 @@ Rename this file to `counts-RUNNING.md` when the build starts.
 - Test, `test/tui.test.ts` (PTY)
   - `needle` on lines 3, 6, 9: find, Enter, `2n`, comment resolves to `startLine === 8`; `2n` again shows `WRAPPED`.
   - A pending count then Escape keeps the highlight; a second Escape clears it.
+- Acceptance
+  - [x] All tests above pass.
 - Changeset, appended: "`3n` and `3N` step three matches."
 
 ## Not in this plan
@@ -99,3 +101,6 @@ Append one bullet per commit: date, slice, commit, note.
   - Slice 3 (`3n`) skipped: search is not on main.
 - 2026-11-30, gates on 9ec0cde + 3 commits: 366/366 tests, 0 skipped; typecheck, oxlint (0 errors), oxfmt clean.
   - Real pty on `test/tour.md` 80x24 (`research/counts/shots/`): `42G` and `42gg` on Ln 42 under the margin; `3 ctrl+d` Ln 6 to 9, caret row kept; `12` shows the badge `12`, Escape then `j` gives Ln 7; `5}` equals `}}}}}` with five agent comments.
+- 2026-11-30, slice 3, on `feat/search` after its rebase onto 3db84e4: `3n`/`3N` call `step` up to N times, stop once back on the first hit reached, keep `WRAPPED` if any step wrapped.
+  - The palette's `Go to line N` row calls `jump()`.
+  - PTY: `2n` from line 3 comments on line 9; `2N` wraps; Escape after a count keeps the highlight, a second Escape clears it.

@@ -158,3 +158,6 @@ Append-only detours / surprises that cost more than one attempt.
   - OpenTUI dispatches every key of one read before microtasks run.
   - Fix: focus at once; the shell's `preventDefault` on the opening key already keeps it out of the input.
   - PTY tests that type a whole command in one burst catch this class; the old tests split the burst.
+- 2026-11-30: after `/` became Find, `test/void.test.ts` (from `fix/void`) still opened the palette with `keys:/`.
+  - "flow on fills the window" passed anyway: it typed `flow paragraphs` into Find, and the window was full without flow too.
+  - Class to watch: a test that types a query into an overlay should assert the overlay it meant to open.

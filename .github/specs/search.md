@@ -125,7 +125,7 @@ Each bullet is a decision; the sub-bullet is the reason.
 - Past the last match it wraps to the first: `1 OF 3  WRAPPED`; the same the other way.
   - `less` stops at the end; a reader with three hits wants the loop.
 - No query yet: badge `NO SEARCH`. Query without hits: `NO MATCH`.
-- Counts (`3n`) are not built; digit prefixes stay reserved (`goto-line.md`).
+- Counts: `3n` and `3N` step three matches, built with counts (`.github/plans/counts.md`, slice 3).
 - `*` (search the word under the cursor): not now.
   - The caret is a row, not a column; there is no word under it.
   - Later a mouse selection can seed the prompt instead.
@@ -268,7 +268,6 @@ Owner rule: no new ctrl keys; a new binding is a plain key or shift plus a key.
 - Search inside inline comment rows, landing on the note row.
 - Up and down in the prompt step through matches while it stays open.
 - A selection seeds the prompt.
-- Counts: `3n`.
 - A `Go` menu with Find, Go to line, Go to section.
 - The palette on the status row too, so both prompts sit in one place.
 - Whole word and regular expressions.

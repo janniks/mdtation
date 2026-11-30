@@ -122,7 +122,7 @@ describe("D: the frame", () => {
 
   test("real terminal: flow on fills the window", { skip: !usable }, async () => {
     const rows = await real("test/fixtures/sentences.md", 200, 30, [
-      "keys:/",
+      "keys::",
       "keys:flow paragraphs",
       "keys:\r",
     ]);
@@ -154,7 +154,7 @@ describe("F: hidden front matter", () => {
     async () => {
       // Settings: cycle Code fences twice, ticks to lines to hidden, with the caret on the opener.
       const rows = await real("test/fixtures/front-fence.md", 80, 16, [
-        "keys:/",
+        "keys::",
         "keys:settings",
         "keys:\r",
         "keys:fences",
