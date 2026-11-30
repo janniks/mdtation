@@ -12,7 +12,9 @@ Rename this file to `search-RUNNING.md` when the build starts.
 - Tests are `node:test` in `test/`; PTY tests use `test/pty.ts` and its `usable` guard.
 - Every slice: `npm test`, `npm run typecheck`, `npm run lint`, `npm run fmt:check` pass.
 - All slices share one changeset, `.changeset/search.md` (patch); each slice adds its line.
-- The keys are decided (spec, "Decided"): `/` and `ctrl+f` find, `p` and `ctrl+p` open the palette, from slice 1 on.
+- Key map: pending panel. Do not start slice 1 until the spec's "Keys" section no longer says so.
+  - The chords below (`/`, `ctrl+f`, `p`, `ctrl+p`, `escape`) are the current proposal; swap in the final map, the tasks stay the same.
+  - Fixed either way: the key change ships in slice 1, in one release, with one "Changed:" changeset line.
 
 ## Slice 1: `/` finds a word
 

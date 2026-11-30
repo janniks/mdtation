@@ -1,6 +1,6 @@
 # Search in the file
 
-Status: final, design only; owner decisions of 2026-11-30 applied.
+Status: design final except the key map, which is pending panel (see "Keys").
 Plan: `.github/plans/search.md`.
 Source: GitHub issue #10, item 3 (and a check of item 4).
 
@@ -145,6 +145,8 @@ Each bullet is a decision; the sub-bullet is the reason.
 
 ### Triggers
 
+The key strings here are pending panel; the command ids and the palette row are final.
+
 - `/` and `ctrl+f` open the prompt; both ship in the first release.
 - Palette row `Find in file`, command id `search`.
   - The palette filter reads title and id, so both "find" and "search" find it.
@@ -193,21 +195,27 @@ Each bullet is a decision; the sub-bullet is the reason.
 - `?`: Help here, backward search in `less` and `vim`.
 - `:`: Go to line here, the command line in vim.
 
-### New bindings
+### New bindings (pending panel)
 
-- `/`, `ctrl+f`: Find in file. `/` is the breaking change.
+An advisory panel is reviewing the key map; nothing in this list is final until the owner sends it.
+Pending panel: the keys for find, the palette, the outline, go to line and clear highlight.
+`n` and `shift+n` are not on the panel's list.
+
+- Pending panel. `/`, `ctrl+f`: Find in file. `/` is the breaking change.
   - The key the issue asks for, and the reflex of everyone coming from a pager.
   - `/` is listed first, so help and hints show it.
-- `p`, `ctrl+p`: Command palette. `p` is listed first.
+- Pending panel. `p`, `ctrl+p`: Command palette. `p` is listed first.
   - One plain key, as `o` is for the outline; `ctrl+p` for the VS Code habit.
   - Not `:`: it is go to line, released, and the digit rule in `goto-line.md` builds on it.
 - `n`, `shift+n`: Next match, Previous match.
-- `escape`: Clear search highlight.
-- `o`: stays the outline. Search does not look at headings in any special way.
+- Pending panel. `escape`: Clear search highlight.
+- Pending panel. `o`: stays the outline. Search does not look at headings in any special way.
 - `?`: stays Help. `N` and the wrap cover backward search.
-- `:`: stays Go to line.
+- Pending panel. `:`: stays Go to line.
 
 ### How the breaking change ships
+
+Holds for whichever keys the panel picks: one release, no staged flip, no setting.
 
 - In the first search release; no staged flip and no setting.
   - Users are few and below 1.0 every release is a patch.
@@ -270,11 +278,13 @@ Each bullet is a decision; the sub-bullet is the reason.
 ## Decided
 
 Owner decisions of 2026-11-30.
-The first two are the owner's own; the rest took the recommendation and the owner may still overrule them.
+Checked entries took the recommendation and the owner may still overrule them.
+Unchecked entries wait for the panel's key map.
 
-- [x] `/` is Find in file in the first release, with no staged flip.
-- [x] The palette moves to `p`, with `ctrl+p` as a second key; the find prompt hints `p for commands`.
-- [x] `ctrl+f` opens find too.
+- [x] Find takes its final key in the first release, with no staged flip.
+- [ ] Pending panel: `/` is that key.
+- [ ] Pending panel: the palette moves to `p`, with `ctrl+p` as a second key; the find prompt hints `p for commands`.
+- [ ] Pending panel: `ctrl+f` opens find too.
   - may be overruled: drop it and keep `/` only.
 - [x] A match off screen lands on the caret's screen row, following `land`.
   - may be overruled: `margin` rows under the top, as other jumps do.
@@ -284,5 +294,6 @@ The first two are the owner's own; the rest took the recommendation and the owne
   - may be overruled: search note rows and land on them.
 - [x] Count wording: `2 of 3` in the prompt, `2 OF 3` in the badge.
   - may be overruled: one spelling for both.
-- [x] The highlight stays until Escape.
+- [x] The highlight stays until it is cleared by key.
+- [ ] Pending panel: Escape is that key.
   - may be overruled: drop it on the first cursor move.
