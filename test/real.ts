@@ -1,0 +1,90 @@
+/**
+ * The real TUI in a real pseudo-terminal (`script`, Linux), for tests and for looking at a case by hand.
+ * Steps run in order, each once the screen has settled: `keys:<text>` types, `size:<cols>x<rows>`
+ * resizes the terminal (SIGWINCH), `write:<path>` rewrites the open file from another one.
+ * By hand: bun test/real.ts <file> <cols> <rows> [step...]
+ */
+import { execFileSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { screen } from "./screen.ts";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The final screen (one string per row) after `steps`, on a copy of `src`. */
+export async function real(
+  src: string,
+  cols: number,
+  rows: number,
+  steps: readonly string[],
+): Promise<string[]> {
+  const home = mkdtempSync(join(tmpdir(), "mdt-real-"));
+  const file = join(home, basename(src));
+  copyFileSync(src, file);
+  const tty = join(home, "tty");
+  const child = spawn(
+    "script",
+    ["-qec", `stty rows ${rows} cols ${cols}; tty > ${tty}; bun src/bin.ts ${file}`, "/dev/null"],
+    {
+      env: {
+        ...process.env,
+        MDTATION_HOME: home,
+        XDG_CONFIG_HOME: join(home, "cfg"),
+        TERM: "xterm-256color",
+      },
+      stdio: ["pipe", "pipe", "ignore"],
+    },
+  );
+  let raw = "";
+  child.stdout.on("data", (d) => (raw += d));
+  // Poll until the output changes (when `fresh`) and then stays quiet, within a cap.
+  const settle = async (fresh: boolean) => {
+    const from = raw.length;
+    const t = Date.now();
+    let seen = raw.length;
+    let still = Date.now();
+    while (Date.now() - t < 8000) {
+      await sleep(50);
+      if (raw.length !== seen) {
+        seen = raw.length;
+        still = Date.now();
+      }
+      const moved = raw.length > from || !fresh || Date.now() - t > 1500;
+      if (moved && Date.now() - still > 300) return;
+    }
+  };
+  await settle(true);
+  let size = [cols, rows];
+  for (const s of steps) {
+    const arg = s.slice(s.indexOf(":") + 1);
+    if (s.startsWith("size:")) {
+      size = arg.split("x").map(Number);
+      while (!existsSync(tty)) await sleep(50);
+      execFileSync("stty", [
+        "-F",
+        readFileSync(tty, "utf-8").trim(),
+        "cols",
+        `${size[0]}`,
+        "rows",
+        `${size[1]}`,
+      ]);
+    } else if (s.startsWith("write:")) {
+      copyFileSync(arg, file);
+    } else {
+      child.stdin.write(arg);
+    }
+    await settle(true);
+  }
+  child.stdin.write("q");
+  setTimeout(() => child.kill(), 5000).unref();
+  await new Promise((r) => child.once("close", r));
+  // Leaving the alternate screen clears nothing here, so the last frame is what stays.
+  return screen(raw.split("\x1b[?1049l")[0]!, size[1]!, size[0]!);
+}
+
+if (import.meta.main) {
+  const [src, cols, rows, ...steps] = process.argv.slice(2);
+  const out = await real(src!, Number(cols), Number(rows), steps);
+  console.log(out.map((l) => `|${l}`).join("\n"));
+}

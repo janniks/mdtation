@@ -100,17 +100,47 @@ describe("hold", () => {
     assert.deepEqual(hold(vp, { line: 6, seg: 0 }, 3, 30, tall), { line: 4, seg: 1 });
   });
 
-  test("too few rows above leave blank rows instead of moving the line", () => {
+  test("too few rows above move the line up instead of leaving blank rows", () => {
     assert.deepEqual(
       hold(vp, { line: 2, seg: 0 }, 5, 30, () => 1),
-      { line: 0, seg: -3 },
+      { line: 0, seg: 0 },
     );
     assert.deepEqual(
       hold({ ...vp, first: 1 }, { line: 2, seg: 0 }, 5, 30, () => 1),
       {
         line: 1,
-        seg: -4,
+        seg: 0,
       },
+    );
+  });
+
+  test("too few rows below move the line down until the window is full", () => {
+    // 30 lines, line 28 asked on row 5: the window would end 3 rows past the last line.
+    assert.deepEqual(
+      hold(vp, { line: 28, seg: 0 }, 5, 30, () => 1),
+      { line: 20, seg: 0 },
+    );
+    // A taller window than the file: it starts at the first line.
+    assert.deepEqual(
+      hold({ ...vp, height: 40 }, { line: 28, seg: 0 }, 30, 30, () => 1),
+      {
+        line: 0,
+        seg: 0,
+      },
+    );
+  });
+
+  test("a section jump keeps its row, blank rows under the end only", () => {
+    assert.deepEqual(
+      hold(vp, { line: 28, seg: 0 }, 5, 30, () => 1, false),
+      {
+        line: 23,
+        seg: 0,
+      },
+    );
+    assert.deepEqual(
+      hold(vp, { line: 2, seg: 0 }, 5, 30, () => 1, false),
+      { line: 0, seg: 0 },
     );
   });
 
@@ -130,25 +160,13 @@ describe("fit after a move from a known row", () => {
   const one = () => 1;
   const vp = { offset: 0, cursor: 0, width: 80, height: 10, margin: 3 };
 
-  test("blank rows below the end are not refilled, and shrink only as the top steps up", () => {
-    // 12 lines, top on 8: rows 4..9 are blank.
+  test("a move refills blank rows below the end", () => {
+    // 12 lines, top on 8 (a section jump left rows 4..9 blank): any move fills them.
     const low = { ...vp, offset: 8 };
-    assert.deepEqual(fit(low, { line: 10, seg: 0 }, 12, one, 2), { line: 8, seg: 0 });
-    assert.deepEqual(fit(low, { line: 11, seg: 0 }, 12, one, 2), { line: 8, seg: 0 });
-    assert.deepEqual(fit(low, { line: 7, seg: 0 }, 12, one, 0), { line: 7, seg: 0 });
-    // A jump (no row) fills the window again.
+    assert.deepEqual(fit(low, { line: 10, seg: 0 }, 12, one, 2), { line: 2, seg: 0 });
+    assert.deepEqual(fit(low, { line: 11, seg: 0 }, 12, one, 2), { line: 2, seg: 0 });
+    assert.deepEqual(fit(low, { line: 7, seg: 0 }, 12, one, 0), { line: 2, seg: 0 });
     assert.deepEqual(fit(low, { line: 10, seg: 0 }, 12, one), { line: 2, seg: 0 });
-  });
-
-  test("blank rows above the first line shrink on the way down and never come back", () => {
-    const lead = { ...vp, skip: -4 };
-    assert.deepEqual(fit(lead, { line: 2, seg: 0 }, 30, one, 5), { line: 0, seg: -4 });
-    assert.deepEqual(fit(lead, { line: 4, seg: 0 }, 30, one, 7), { line: 0, seg: -3 });
-    assert.deepEqual(fit({ ...vp, skip: -2 }, { line: 0, seg: 0 }, 30, one, 3), {
-      line: 0,
-      seg: -2,
-    });
-    assert.deepEqual(fit(lead, { line: 3, seg: 0 }, 30, one), { line: 0, seg: 0 });
   });
 
   test("a caret inside the margin scrolls row by row instead of hopping", () => {
@@ -157,11 +175,6 @@ describe("fit after a move from a known row", () => {
     assert.deepEqual(fit(mid, { line: 10, seg: 0 }, 30, one, 1), { line: 9, seg: 0 });
     // From inside the band the full margin holds, as before.
     assert.deepEqual(fit(mid, { line: 12, seg: 0 }, 30, one, 3), { line: 9, seg: 0 });
-  });
-
-  test("place maps rows in the blank lead to the first row", () => {
-    assert.deepEqual(place({ line: 0, seg: -3 }, 1, 30, one), { line: 0, seg: 0 });
-    assert.deepEqual(place({ line: 0, seg: -3 }, 4, 30, one), { line: 1, seg: 0 });
   });
 });
 
@@ -172,7 +185,6 @@ test("free: the window scrolls only while a row waits beyond that edge", () => {
   assert.equal(free(vp(0), 1, 10, rows), true);
   assert.equal(free(vp(6), 1, 10, rows), false);
   assert.equal(free(vp(6), -1, 10, rows), true);
-  // Empty rows above the first line or below the last are never scrolled into.
-  assert.equal(free(vp(0, -2), -1, 10, rows), false);
+  // Empty rows below the last are never scrolled into.
   assert.equal(free(vp(8), 1, 10, rows), false);
 });

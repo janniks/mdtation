@@ -307,11 +307,12 @@ export class TuiShell {
 
   /** Put the caret on `line`: the one way a motion goes. `rule` says where its row lands.
    * `jump` fits the window strictly (margin, refill); `follow` shifts it the least;
-   * `hold` keeps the line on screen row `row` and does not refill, as a reload does. */
+   * `hold` keeps the line on screen row `row`, as a reload does, moving it only to fill the window;
+   * `land` (a section jump) holds the row and may leave blank rows under the end. */
   private go(
     line: number,
     seg = 0,
-    rule: "jump" | "follow" | "hold" = "jump",
+    rule: "jump" | "follow" | "hold" | "land" = "jump",
     row = this.row,
   ): void {
     this.view =
@@ -320,7 +321,7 @@ export class TuiShell {
         : { ...this.view, cursor: line };
     this.seg = seg;
     this.row = rule === "jump" ? undefined : row;
-    this.draw(undefined, rule === "hold");
+    this.draw(undefined, rule === "hold" || rule === "land", rule === "land");
   }
 
   /** Show `o` (replacing any open overlay). It sees keys first until closed. */
@@ -796,7 +797,7 @@ export class TuiShell {
     return this.seg >= w ? this.ids.get(this.view.cursor)?.[this.seg - w] : undefined;
   }
 
-  draw(mode = this.dirty ? "UNSAVED" : "VIEW", keep = false): void {
+  draw(mode = this.dirty ? "UNSAVED" : "VIEW", keep = false, land = false): void {
     if (this.count !== null) {
       mode = String(this.count);
     }
@@ -814,7 +815,7 @@ export class TuiShell {
     const c = pin({ line, seg: this.seg }, total, rows);
     const t =
       keep && this.row !== undefined
-        ? hold(this.view, c, this.row - this.seg, total, rows)
+        ? hold(this.view, c, this.row - this.seg, total, rows, !land)
         : fit(this.view, c, total, rows, this.row);
     this.seg = c.seg;
     this.view = { ...this.view, cursor: c.line, offset: t.line, skip: t.seg };
@@ -1164,7 +1165,7 @@ export class TuiShell {
         const { cursor, offset, skip } = this.view;
         const { seg, row } = this;
         const go = (x: string) =>
-          this.go(Number(x), 0, "hold", this.prefs.land === "cursor" ? (row ?? 0) : 0);
+          this.go(Number(x), 0, "land", this.prefs.land === "cursor" ? (row ?? 0) : 0);
         this.open(
           new Palette(
             this.renderer,

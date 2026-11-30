@@ -40,7 +40,7 @@ export function place(top: Caret, row: number, total: number, rows: Rows): Caret
   for (let l = Math.max(0, top.line); l < total; l++) {
     const n = rows(l);
     if (row < acc + n) {
-      return { line: l, seg: Math.max(0, row - acc) };
+      return { line: l, seg: row - acc };
     }
     acc += n;
   }
@@ -91,24 +91,43 @@ export function free(vp: Viewport, d: 1 | -1, total: number, rows: Rows): boolea
   return d > 0 ? place(top, vp.height, total, rows) !== null : after(home(vp, total, rows), top);
 }
 
-/** Top row that puts the first row of `c`'s line on screen row `row`, whatever changed around it.
- * No margin, no fill: a negative `seg` on the first line is blank rows above it. */
-export function hold(vp: Viewport, c: Caret, row: number, total: number, rows: Rows): Caret {
+/** Top row that puts the first row of `c`'s line on screen row `row`, whatever changed around it,
+ * moved only as far as `fill` needs. With `low` off (a section jump) blank rows may stay under the end. */
+export function hold(
+  vp: Viewport,
+  c: Caret,
+  row: number,
+  total: number,
+  rows: Rows,
+  low = true,
+): Caret {
   const first = home(vp, total, rows);
   let top = { line: c.line, seg: -Math.min(row, vp.height - 1 - c.seg) };
   while (top.seg < 0 && after(first, { line: top.line, seg: 0 })) {
     const up = step({ line: top.line, seg: 0 }, -1, total, rows);
     top = { line: up.line, seg: top.seg + up.seg + 1 };
   }
-  return after(c, top) ? c : top;
+  return fill(vp, after(c, top) ? c : top, total, rows, low);
 }
 
-/** The window's top row: the caret keeps `margin` rows on each side, and the
- * window never shows blank rows below the last one while the document can fill it.
+/** No blank rows while text is off screen: none above the first line, and none under the last
+ * unless the window starts at the first. */
+function fill(vp: Viewport, top: Caret, total: number, rows: Rows, low = true): Caret {
+  const first = home(vp, total, rows);
+  top = { line: top.line, seg: Math.max(0, top.seg) };
+  // Each row the top climbs shows one more row under the last.
+  let n = low ? vp.height - 1 - gap(top, end(total, rows), rows, vp.height) : 0;
+  for (; n > 0 && after(first, top); n--) {
+    top = step(top, -1, total, rows);
+  }
+  return top;
+}
+
+/** The window's top row: the caret keeps `margin` rows on each side, then `fill` closes any gap.
  * Row-granular, so scrolling advances one wrapped row at a time and a tall block
  * may start half off the top.
  * With `row`, the screen row the caret stood on before a move, the window follows by the
- * smallest shift: the margin asks for no more than the caret had, and blank rows stay. */
+ * smallest shift: the margin asks for no more than the caret had. */
 export function fit(vp: Viewport, c: Caret, total: number, rows: Rows, row?: number): Caret {
   if (total <= 0 || vp.height <= 0) {
     return { line: vp.offset, seg: vp.skip ?? 0 };
@@ -116,11 +135,7 @@ export function fit(vp: Viewport, c: Caret, total: number, rows: Rows, row?: num
   const m = Math.max(0, Math.min(vp.margin ?? 0, Math.floor((vp.height - 1) / 2)));
   const first = home(vp, total, rows);
   const tail = end(total, rows);
-  const lead = Math.min(0, vp.skip ?? 0);
-  let top =
-    row !== undefined && lead < 0
-      ? { line: first.line, seg: lead }
-      : pin({ line: vp.offset, seg: vp.skip ?? 0 }, total, rows);
+  let top = pin({ line: vp.offset, seg: vp.skip ?? 0 }, total, rows);
   // After a move from screen row `row` the margin asks for no more than the caret already had.
   const above = Math.min(m, Math.max(0, row ?? m));
   const under = Math.min(m, Math.max(0, vp.height - 1 - (row ?? 0)));
@@ -136,13 +151,5 @@ export function fit(vp: Viewport, c: Caret, total: number, rows: Rows, row?: num
   while (gap(top, c, rows, vp.height) + 1 + below > vp.height) {
     top = step(top, 1, total, rows);
   }
-  // Pull back off the end so the last row sits at the bottom edge, not above it.
-  while (
-    row === undefined &&
-    after(first, top) &&
-    gap(top, tail, rows, vp.height) + 1 < vp.height
-  ) {
-    top = step(top, -1, total, rows);
-  }
-  return top;
+  return fill(vp, top, total, rows);
 }
