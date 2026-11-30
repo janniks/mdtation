@@ -556,3 +556,6 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] The plain rendered text for search is cached per document, options, width and first line
   - alternative: no cache
   - why: the plan's rule; a scan of 5,000 lines took 21 to 24 ms uncached under bun, 0.6 to 0.9 ms cached.
+- [ ] After the rebase on `fix/void`, a search hit off screen uses `go(..., "land")`, not `"hold"`
+  - alternative: `"hold"`, which now refills the window and can move the hit off the caret's row near the end
+  - why: the spec asks for no refill, "as after a section jump", and `land` is that rule now; repaints after a jump, Escape and prompt restore use `draw(_, true, true)` so they never move the page.

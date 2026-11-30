@@ -1224,7 +1224,7 @@ export class TuiShell {
     if (g >= 0 && g < this.view.height) {
       this.go(h.line, seg, "follow");
     } else {
-      this.go(h.line, seg, "hold", this.prefs.land === "cursor" ? (this.row ?? 0) : 0);
+      this.go(h.line, seg, "land", this.prefs.land === "cursor" ? (this.row ?? 0) : 0);
     }
   }
 
@@ -1250,7 +1250,7 @@ export class TuiShell {
     }
     this.reach(hits[s.i]!, q);
     // `go` already landed the caret; holding its row keeps the page where it is.
-    this.draw(`${s.i + 1} OF ${hits.length}${s.wrapped ? "  WRAPPED" : ""}`, true);
+    this.draw(`${s.i + 1} OF ${hits.length}${s.wrapped ? "  WRAPPED" : ""}`, true, true);
   }
 
   /** Run a command by id; `n` is the count typed before its key, if any. */
@@ -1289,7 +1289,7 @@ export class TuiShell {
             prompt.note(!q ? "" : s.i < 0 ? "no matches" : `${s.i + 1} of ${hits.length}`);
             if (s.i < 0) {
               this.find = q ? { query: q } : find;
-              this.draw(undefined, true);
+              this.draw(undefined, true, true);
             } else {
               this.reach(hits[s.i]!, q);
             }
@@ -1304,7 +1304,7 @@ export class TuiShell {
           close: () => {
             back();
             this.close();
-            this.draw(undefined, true);
+            this.draw(undefined, true, true);
           },
         });
         this.open(prompt);
@@ -1316,7 +1316,7 @@ export class TuiShell {
         return;
       case "clear":
         this.find = undefined;
-        this.draw(undefined, true);
+        this.draw(undefined, true, true);
         return;
       case "outline": {
         if (!this.doc.headings.length) {

@@ -141,7 +141,7 @@ Each bullet is a decision; the sub-bullet is the reason.
   - No refill: near the end empty rows show below, as after a section jump.
   - After `fix/void`: never blank rows above line 1; that rule lives in `hold`, not here.
 - The caret goes to the wrap row the match starts on, not to the line's first row.
-- Both cases use `go()` as it is (`follow` and `hold`); no change to `caret.ts` or `viewport.ts`.
+- Both cases use `go()` as it is (`follow`, and `land` off screen, the section-jump rule from `fix/void` that holds the row without a refill); no change to `caret.ts` or `viewport.ts`.
 
 ### Triggers
 
