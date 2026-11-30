@@ -42,9 +42,9 @@ Rename this file to `counts-RUNNING.md` when the build starts.
   - `keys:281G` (last line): no empty row above the status row.
   - `keys:42`: the badge corner reads `42`; after `keys:42\x1b` it reads `VIEW`.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] `G` and `g` without a count behave as before (existing tests untouched except the two expectations).
-  - [ ] No new export, no change under `src/core/`.
+  - [x] All tests above pass.
+  - [x] `G` and `g` without a count behave as before (existing tests untouched except the two expectations).
+  - [x] No new export, no change under `src/core/`.
 - Changeset: "Counts reach `G` and `g`: `42G` and `42gg` go to line 42, as in vim and `less`. Escape, `d` and `q` after a count only cancel it."
 
 ## Slice 2: rows, steps and comments

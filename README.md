@@ -62,6 +62,7 @@ MDTATION_THEME=light mdtation plans/auth.md
 | key | action |
 |---|---|
 | `j` `k` | move the caret (wheel and click work too) |
+| `42G` `42g` | a count first, as in vim: line 42; `5j` five lines; Escape drops it |
 | `c` | new comment on the caret line or selection |
 | `e` | edit the comment under the caret |
 | `C` | copy the comment as a reference |

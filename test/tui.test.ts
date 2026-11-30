@@ -78,8 +78,8 @@ test(
         ["zero on wrap", 0],
         ["unbound clears", 0],
         ["escape clears", 3],
-        ["top", 0],
-        ["bottom", 4],
+        ["top", 1],
+        ["bottom", 1],
         ["clamped", 0],
       ],
     );
@@ -168,6 +168,98 @@ test(
     assert.equal(
       store.resolve(store.live()[0]!.anchor, parseDocument(readFileSync(file, "utf-8")))?.startLine,
       0,
+    );
+  },
+);
+
+test(
+  "a count before G or g goes to that line; d, q and Escape only drop it",
+  { skip: !usable },
+  () => {
+    const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+    const words = [
+      "Alpha",
+      "Bravo",
+      "Charlie",
+      "Delta",
+      "Echo",
+      "Foxtrot",
+      "Golf",
+      "Hotel",
+      "India",
+    ];
+    writeFileSync(file, [...words, "Juliett"].map((w) => `${w} line`).join("\n"));
+    const { home } = tui(file, [
+      [1500, "7Gc"],
+      [300, "seven\\r"],
+      [400, "3ggc"],
+      [300, "three\\r"],
+      [400, "3gjgc"],
+      [300, "pardon ends\\r"],
+      [400, "999Gc"],
+      [300, "last\\r"],
+      [400, "5G0Gc"],
+      [300, "zero\\r"],
+      [400, ":7\\r"],
+      [400, "c"],
+      [300, "colon\\r"],
+      [400, "3G3d"],
+      [400, "999Gd"],
+      [400, "2G4\\033"],
+      [300, "jc"],
+      [300, "escape\\r"],
+      [400, "3q"],
+      [400, "c"],
+      [300, "not quit\\r"],
+      [600, "q"],
+    ]);
+    const store = CommentStore.fromJSON(
+      JSON.parse(readFileSync(join(home, "comments", basename(path(file))), "utf-8")),
+    );
+    const doc = parseDocument(readFileSync(file, "utf-8"));
+    assert.deepEqual(
+      store.all().map((c) => [c.text, store.resolve(c.anchor, doc)?.startLine, !c.archivedAt]),
+      [
+        ["seven", 6, true],
+        ["three", 2, true],
+        ["pardon ends", 0, true],
+        ["last", 9, false],
+        ["zero", 4, true],
+        ["colon", 6, true],
+        ["escape", 2, true],
+        ["not quit", 2, true],
+      ],
+    );
+  },
+);
+
+test(
+  "a count before G counts hidden front matter and clamps to the first line",
+  { skip: !usable },
+  () => {
+    const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+    const body = Array.from({ length: 12397 }, (_, i) => `Row ${i + 4}`);
+    writeFileSync(file, ["---", "title: x", "---", ...body].join("\n"));
+    const { home } = tui(file, [
+      [2000, "5Gc"],
+      [300, "five\\r"],
+      [400, "2Gc"],
+      [300, "two\\r"],
+      [400, "12345Gc"],
+      [300, "far\\r"],
+      [600, "q"],
+    ]);
+    const store = CommentStore.fromJSON(
+      JSON.parse(readFileSync(join(home, "comments", basename(path(file))), "utf-8")),
+    );
+    const doc = parseDocument(readFileSync(file, "utf-8"));
+    assert.deepEqual(
+      store.live().map((c) => [c.text, store.resolve(c.anchor, doc)?.startLine]),
+      [
+        ["five", 4],
+        ["two", 3],
+        ["far", 12344],
+      ],
     );
   },
 );

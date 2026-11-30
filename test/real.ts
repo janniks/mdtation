@@ -76,11 +76,14 @@ export async function real(
     }
     await settle(true);
   }
+  // The frame as the steps left it; Escape first, so a pending count cannot swallow the `q`.
+  const out = screen(raw, size[1]!, size[0]!);
+  child.stdin.write("\x1b");
+  await sleep(200);
   child.stdin.write("q");
   setTimeout(() => child.kill(), 5000).unref();
   await new Promise((r) => child.once("close", r));
-  // Leaving the alternate screen clears nothing here, so the last frame is what stays.
-  return screen(raw.split("\x1b[?1049l")[0]!, size[1]!, size[0]!);
+  return out;
 }
 
 if (import.meta.main) {

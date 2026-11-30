@@ -517,3 +517,24 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] The two list fixtures from the audit are reworded (names, links) to keep the shape without real project names.
   - alternative: commit them as captured.
   - why: the repo is public.
+
+## 2026-11-30 — counts
+
+- [ ] `42G` and `42g` land like `:42`: the line sits under the margin and the window is refilled.
+  - alternative: vim's landing, stay if on screen, else centre.
+  - why: one rule for both ways to name a line; spec's recommended answer.
+- [ ] `5 ctrl+d` moves five rows this once; the next `ctrl+d` is a full page again.
+  - alternative: remember N as the new step, as vim and `less` do.
+  - why: a hidden setting with no place on screen.
+- [ ] `d`, `q` and `ctrl+c` after a count only drop the count.
+  - alternative: ignore the count and run the key once.
+  - why: archiving or quitting on a mistyped count is a guess that changes the store or leaves the file.
+- [ ] `0G` and `0g` do nothing, though `:0` goes to line 1.
+  - alternative: `0G` as line 1, like the prompt.
+  - why: one rule, a zero count is a no-op for every key that takes one.
+- [ ] The largest count is 999999; more digits stay there.
+  - alternative: no cap, or the old 9999.
+  - why: `12345G` must reach line 12345; six digits cover any file a reader opens.
+- [ ] The second `g` of `42gg` is swallowed; any other key ends that pardon.
+  - alternative: let it run, so `42gg` goes to the top.
+  - why: vim readers type `42gg`; `less` readers type `42g`; both must reach line 42.

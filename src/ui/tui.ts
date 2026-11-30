@@ -103,6 +103,8 @@ export class TuiShell {
   /** Chord of the key being dispatched (for the status hint). */
   private chord = "";
   private count: number | null = null;
+  /** A counted `g` just ran, so a `g` straight after it is the second half of `42gg`. */
+  private pardon = false;
   store: CommentStore;
   private readonly file: string;
   /** Stops for the disk watchers (comments json, markdown); see `follow`. */
@@ -1126,7 +1128,20 @@ export class TuiShell {
     this.draw(`COPIED ${list.length}${note}`);
   }
 
-  /** Run a command by id. */
+  /** Go to source line `text` (1-based, clamped), as `:` and a count before `G` or `g` do. */
+  private jump(text: string): void {
+    if (!text.trim() || !this.doc.lines.length) {
+      return;
+    }
+    const line = parse(text, this.doc.lines.length);
+    if (line === undefined) {
+      this.draw("INVALID LINE");
+      return;
+    }
+    this.go(line);
+  }
+
+  /** Run a command by id; `n` is the count typed before its key, if any. */
   private run(id: string, n: number | null = null): void {
     // A split palette row `<cycler>=<index>` sets that value directly.
     if (id.includes("=")) {
@@ -1142,17 +1157,7 @@ export class TuiShell {
         this.open(
           new Prompt(this.renderer, {
             title: "Go to line",
-            submit: (text) => {
-              if (!text.trim() || !this.doc.lines.length) {
-                return;
-              }
-              const line = parse(text, this.doc.lines.length);
-              if (line === undefined) {
-                this.draw("INVALID LINE");
-                return;
-              }
-              this.go(line);
-            },
+            submit: (text) => this.jump(text),
             close: () => this.close(),
           }),
         );
@@ -1356,6 +1361,13 @@ export class TuiShell {
       this.move(id === "cursorDown" ? 1 : -1, this.prefs.scroll === "page");
       return;
     }
+    // `42G` and `42g` go to line 42; a zero count does nothing.
+    if ((id === "top" || id === "bottom") && n !== null) {
+      if (n > 0) {
+        this.jump(String(n));
+      }
+      return;
+    }
     const action = reduceCommand(id, this.view, this.doc.lines.length);
     if (action.quit) {
       this.dispose();
@@ -1371,9 +1383,12 @@ export class TuiShell {
 
   private onKey = (e: KeyEvent): void => {
     this.chord = toChord(e);
+    // Only the key right after a counted `g` is pardoned.
+    const pardon = this.pardon;
+    this.pardon = false;
     if (!this.overlay && /^[0-9]$/.test(this.chord)) {
       e.preventDefault();
-      this.count = Math.min(9999, (this.count ?? 0) * 10 + Number(this.chord));
+      this.count = Math.min(999999, (this.count ?? 0) * 10 + Number(this.chord));
       this.draw();
       return;
     }
@@ -1390,6 +1405,14 @@ export class TuiShell {
       return;
     }
     const id = matchKey(this.chord)?.id as CommandId | undefined;
+    // After a count, Escape, `d` and `q` only drop it; the second `g` of `42gg` does nothing.
+    if (
+      (n !== null && (e.name === "escape" || id === "archive" || id === "quit")) ||
+      (pardon && id === "top" && n === null)
+    ) {
+      e.preventDefault();
+      return;
+    }
     if (id !== "quit") {
       this.guard = 0;
     }
@@ -1397,7 +1420,8 @@ export class TuiShell {
       e.preventDefault(); // keep the opening key out of an overlay's input
       const menu = this.cur;
       const row = this.overlay instanceof Dropdown ? this.overlay.index : 0;
-      this.run(id, id === "cursorDown" || id === "cursorUp" ? n : null);
+      this.run(id, n);
+      this.pardon = id === "top" && n !== null;
       if (menu >= 0 && this.cur === menu) {
         this.menuOpen(menu, row); // rebuild so toggles flipped by key show their new state
       }
