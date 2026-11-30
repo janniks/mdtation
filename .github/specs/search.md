@@ -1,6 +1,6 @@
 # Search in the file
 
-Status: draft, design only.
+Status: final, design only; owner decisions of 2026-11-30 applied.
 Plan: `.github/plans/search.md`.
 Source: GitHub issue #10, item 3 (and a check of item 4).
 
@@ -46,7 +46,7 @@ Only what changed a decision is listed.
 - Obsidian: reading view searches rendered text, edit view searches source.
   - Gave: a reader searches what it shows.
 
-## Decided
+## Design
 
 Each bullet is a decision; the sub-bullet is the reason.
 
@@ -143,11 +143,11 @@ Each bullet is a decision; the sub-bullet is the reason.
 - The caret goes to the wrap row the match starts on, not to the line's first row.
 - Both cases use `go()` as it is (`follow` and `hold`); no change to `caret.ts` or `viewport.ts`.
 
-### Triggers, first version
+### Triggers
 
+- `/` and `ctrl+f` open the prompt; both ship in the first release.
 - Palette row `Find in file`, command id `search`.
   - The palette filter reads title and id, so both "find" and "search" find it.
-- `ctrl+f`: free today, and the find key of every desktop app.
 - `n`, `shift+n`, `escape`: free today.
 - `menu: false`, like `goto` and `outline`; no menu change.
 
@@ -185,6 +185,7 @@ Each bullet is a decision; the sub-bullet is the reason.
 ### Conflicts
 
 - `/`: the only real one. Palette today, search in `less`, `vim`, `bat`, `delta`.
+- `p`: free in the TUI at 9e249bb. In the web app `p` is "Download PDF".
 - `n`, `shift+n`: no owner in the TUI. In the web app `n` is "New file".
 - `ctrl+f`: free. Page-forward in vim; mdtation pages with `ctrl+d` and `ctrl+u`.
 - `ctrl+p`: free.
@@ -192,31 +193,27 @@ Each bullet is a decision; the sub-bullet is the reason.
 - `?`: Help here, backward search in `less` and `vim`.
 - `:`: Go to line here, the command line in vim.
 
-### Proposal
+### New bindings
 
-- `/`: Find in file. Breaking.
+- `/`, `ctrl+f`: Find in file. `/` is the breaking change.
   - The key the issue asks for, and the reflex of everyone coming from a pager.
-- `ctrl+f`: Find in file as well. Not breaking.
-- `n`, `shift+n`: Next match, Previous match. Not breaking.
-- `escape`: Clear search highlight. Not breaking.
-- `ctrl+p`: Command palette. Added first as a second key, later the only one.
-  - The VS Code family; one chord, free, sent by every terminal.
+  - `/` is listed first, so help and hints show it.
+- `p`, `ctrl+p`: Command palette. `p` is listed first.
+  - One plain key, as `o` is for the outline; `ctrl+p` for the VS Code habit.
   - Not `:`: it is go to line, released, and the digit rule in `goto-line.md` builds on it.
+- `n`, `shift+n`: Next match, Previous match.
+- `escape`: Clear search highlight.
 - `o`: stays the outline. Search does not look at headings in any special way.
 - `?`: stays Help. `N` and the wrap cover backward search.
 - `:`: stays Go to line.
 
-### How to ship the breaking change
+### How the breaking change ships
 
-- Release A (plan slices 1 to 4): everything not breaking.
-  - Search by palette and `ctrl+f`; `n`, `N`, Escape; `ctrl+p` opens the palette next to `/`.
-- Release B (plan slice 5, waits for the owner): `/` searches, the palette is `ctrl+p` only.
-  - The changeset text starts with "Changed:" and names both keys.
-  - README key list and the help dialog follow from the command table.
-  - For that release the empty prompt reads `find…  ^p for commands`.
-- No setting to pick the `/` owner.
+- In the first search release; no staged flip and no setting.
   - Users are few and below 1.0 every release is a patch.
-  - A one-key switch would be the first key setting; a keymap file is the honest version, later.
+- One changeset line starts with "Changed:" and says `/` now searches and the palette moved to `p`.
+- The empty find prompt reads `find…  p for commands`, so a reader who wanted the palette sees where it went.
+- README key list changes by hand; the help dialog and palette hints follow from the command table.
 
 ## Other parts
 
@@ -246,8 +243,8 @@ Each bullet is a decision; the sub-bullet is the reason.
   - `body(doc, line, opts, cols)`, exported: the styled line before wrapping (table row or `bodyFor`), marked when `find` is set.
   - `flow` and the table branch of `render` call it; nothing else moves.
 - `src/core/sgr.ts`, `src/core/theme.ts`: two background codes (`44`, `45`) and their colours in both palettes.
-- `src/core/commands.ts`: `search`, `next`, `prev`, `clear` with empty handlers.
-- `src/ui/prompt.ts`: three options, `foot` (one row on the status row, no border), `input(text)` (called per keystroke), and a `note(text)` method for the count.
+- `src/core/commands.ts`: `search` (`/`, `ctrl+f`), `next`, `prev`, `clear` with empty handlers; `palette` moves to `p`, `ctrl+p`.
+- `src/ui/prompt.ts`: options `foot` (one row on the status row, no border), `input(text)` (called per keystroke) and `hint` (the empty text), and a `note(text)` method for the count.
 - `src/ui/tui.ts`: one field `find?: { query, line?, at? }`, four cases in `run`, `find` passed in `paint`.
   - The wrap row of a hit: the first row of `flow()` that carries the current-match colour.
 - Size guess: 150 lines in `src`, 120 in tests.
@@ -270,22 +267,22 @@ Each bullet is a decision; the sub-bullet is the reason.
 - The `:` prompt on the status row too, so both prompts sit in one place.
 - Whole word and regular expressions.
 
-## Open questions
+## Decided
 
-Each has a recommended answer; the plan assumes it.
+Owner decisions of 2026-11-30.
+The first two are the owner's own; the rest took the recommendation and the owner may still overrule them.
 
-- [ ] Move `/` to search and the palette to `ctrl+p`?
-  - recommended: yes, in the release after the first search release, with no setting.
-  - alternative: keep `/` on the palette for good and leave search on `ctrl+f`.
-- [ ] `ctrl+f` in the first version, next to the palette row?
-  - recommended: yes; one string in the table, no conflict.
-- [ ] Landing off screen: the caret's screen row, or `margin` rows under the top as other jumps do?
-  - recommended: the caret's row, following `land`; it is the outline's rule and the eye stays.
-- [ ] Should hidden text match (a link target while links are hidden, hidden frontmatter)?
-  - recommended: no; a match that cannot be shown has nowhere to land.
-- [ ] Search inline comments?
-  - recommended: not in the first version; decide after use.
-- [ ] Count wording: `2 of 3` in the prompt, `2 OF 3` in the badge?
-  - recommended: yes; the badge is upper case everywhere else.
-- [ ] Keep the search highlight until Escape, or drop it on the first cursor move?
-  - recommended: until Escape, as `less` and vim do.
+- [x] `/` is Find in file in the first release, with no staged flip.
+- [x] The palette moves to `p`, with `ctrl+p` as a second key; the find prompt hints `p for commands`.
+- [x] `ctrl+f` opens find too.
+  - may be overruled: drop it and keep `/` only.
+- [x] A match off screen lands on the caret's screen row, following `land`.
+  - may be overruled: `margin` rows under the top, as other jumps do.
+- [x] Hidden text never matches (a link target while links are hidden, hidden frontmatter).
+  - may be overruled: search the source of hidden parts and reveal them on a hit.
+- [x] Inline comments are not searched in the first version.
+  - may be overruled: search note rows and land on them.
+- [x] Count wording: `2 of 3` in the prompt, `2 OF 3` in the badge.
+  - may be overruled: one spelling for both.
+- [x] The highlight stays until Escape.
+  - may be overruled: drop it on the first cursor move.
