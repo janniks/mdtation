@@ -152,3 +152,5 @@ Append-only detours / surprises that cost more than one attempt.
 - 2026-11-30: a pending count now swallows `q`, so `test/real.ts` hung 5 s on `keys:42` and returned the frame after the cancel.
   - Fix: take the frame before quitting, then Escape, then `q`.
   - In PTY tests, `j` from a line with an inline note lands on the note row, not the next line; pick lines without notes.
+- 2026-11-30: `fix/void` was rewritten after `feat/counts` was rebased on it; a plain `git rebase fix/void` replayed its old commits and conflicted.
+  - Fix: `git rebase --onto fix/void <old fix/void head>`.

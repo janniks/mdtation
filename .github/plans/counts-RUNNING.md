@@ -88,12 +88,14 @@ Rename this file to `counts-RUNNING.md` when the build starts.
 
 Append one bullet per commit: date, slice, commit, note.
 
-- 2026-11-30, before slice 1: rebased `feat/counts` onto `fix/void` (35c9280, worktree clean, its UNSURE entry committed), not yet on main.
-- 2026-11-30, slice 1, 71eb74e: `NG`, `Ng`, the swallowed second `g`, cap 999999, Escape/`d`/`q` cancel; `jump()` is the one line jump for `:` and `NG`.
+- 2026-11-30, before slice 1: rebased `feat/counts` onto `fix/void` (35c9280); after slice 2 again onto its rewritten head 9ec0cde (`--onto`), not yet on main.
+- 2026-11-30, slice 1, b20b8b3: `NG`, `Ng`, the swallowed second `g`, cap 999999, Escape/`d`/`q` cancel; `jump()` is the one line jump for `:` and `NG`.
   - `test/real.ts` takes its frame before quitting and sends Escape before `q`, since a pending count now swallows `q`.
   - Full suite 361/361, 0 skipped.
-- 2026-11-30, slice 2: page, scroll and comment keys take a count; `stride()` walks rows and stops where the caret stops.
+- 2026-11-30, slice 2, bbe7833: page, scroll and comment keys take a count; `stride()` walks rows and stops where the caret stops.
   - Figure: `9999 ctrl+d` on `sentences.md` at 80x24 takes 4.3 to 9.3 ms in `run()`, one plain `ctrl+d` 1.7 to 7.8 ms (3 runs each), one draw.
   - `test/pty.ts` `tui()` takes an optional home, so the CLI can seed agent comments first.
   - The comment test checks each landing with a new comment (`c`) instead of `e`, so one assertion covers every step.
   - Slice 3 (`3n`) skipped: search is not on main.
+- 2026-11-30, gates on 9ec0cde + 3 commits: 366/366 tests, 0 skipped; typecheck, oxlint (0 errors), oxfmt clean.
+  - Real pty on `test/tour.md` 80x24 (`research/counts/shots/`): `42G` and `42gg` on Ln 42 under the margin; `3 ctrl+d` Ln 6 to 9, caret row kept; `12` shows the badge `12`, Escape then `j` gives Ln 7; `5}` equals `}}}}}` with five agent comments.
