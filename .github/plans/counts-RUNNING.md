@@ -65,8 +65,8 @@ Rename this file to `counts-RUNNING.md` when the build starts.
   - `5]` wraps to line 2; `9999]` returns within the step timeout.
   - One agent comment among them: `2}` stays on it.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] A counted key draws once; the figure for `9999 ctrl+d` on `sentences.md` goes in the log.
+  - [x] All tests above pass.
+  - [x] A counted key draws once; the figure for `9999 ctrl+d` on `sentences.md` goes in the log.
 - Changeset, appended: "A count before `ctrl+d`, `ctrl+u`, `ctrl+e`, `ctrl+y` is a number of rows, and before `[`, `]`, `{`, `}` a number of comments."
 
 ## Slice 3: `3n`, once search is on main
@@ -87,3 +87,13 @@ Rename this file to `counts-RUNNING.md` when the build starts.
 ## Log
 
 Append one bullet per commit: date, slice, commit, note.
+
+- 2026-11-30, before slice 1: rebased `feat/counts` onto `fix/void` (35c9280, worktree clean, its UNSURE entry committed), not yet on main.
+- 2026-11-30, slice 1, 71eb74e: `NG`, `Ng`, the swallowed second `g`, cap 999999, Escape/`d`/`q` cancel; `jump()` is the one line jump for `:` and `NG`.
+  - `test/real.ts` takes its frame before quitting and sends Escape before `q`, since a pending count now swallows `q`.
+  - Full suite 361/361, 0 skipped.
+- 2026-11-30, slice 2: page, scroll and comment keys take a count; `stride()` walks rows and stops where the caret stops.
+  - Figure: `9999 ctrl+d` on `sentences.md` at 80x24 takes 4.3 to 9.3 ms in `run()`, one plain `ctrl+d` 1.7 to 7.8 ms (3 runs each), one draw.
+  - `test/pty.ts` `tui()` takes an optional home, so the CLI can seed agent comments first.
+  - The comment test checks each landing with a new comment (`c`) instead of `e`, so one assertion covers every step.
+  - Slice 3 (`3n`) skipped: search is not on main.

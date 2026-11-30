@@ -13,14 +13,14 @@ export type Key = readonly [after: number, keys: string];
 /** True when `script -qec` and bun are available (util-linux, so Linux). */
 export const usable = process.platform === "linux" && spawnSync("bun", ["--version"]).status === 0;
 
-/** Run the TUI on `file` with `keys`, isolated under a fresh `MDTATION_HOME`; returns the raw output and that home. */
+/** Run the TUI on `file` with `keys`, isolated under `MDTATION_HOME` (fresh unless given); returns the raw output and that home. */
 export function tui(
   file: string,
   keys: readonly Key[],
   rows = 24,
   cols = 80,
+  home = mkdtempSync(join(tmpdir(), "mdt-pty-")),
 ): { raw: string; home: string } {
-  const home = mkdtempSync(join(tmpdir(), "mdt-pty-"));
   const feed = keys.map(([after, k]) => `sleep ${after / 1000}; printf '${k}'`).join("; ");
   const r = spawnSync(
     "sh",

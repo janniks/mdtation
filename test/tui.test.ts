@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -263,6 +264,55 @@ test(
     );
   },
 );
+
+test("a count before [ ] { } walks that many comments", { skip: !usable }, () => {
+  const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+  const words = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India"];
+  writeFileSync(file, words.map((w) => `${w} line`).join("\n"));
+  const home = mkdtempSync(join(tmpdir(), "mdt-pty-"));
+  for (const line of [2, 4, 6, 8]) {
+    const who = line === 6 ? [] : ["--human"];
+    spawnSync("bun", ["src/bin.ts", file, "add", `on ${line}`, "--line", `${line}`, ...who], {
+      env: { ...process.env, MDTATION_HOME: home },
+    });
+  }
+  tui(
+    file,
+    [
+      [1500, "3]c"],
+      [300, "six\\r"],
+      [400, "2[c"],
+      [300, "two\\r"],
+      [400, "g5]c"],
+      [300, "wrap\\r"],
+      [400, "g9999]c"],
+      [300, "lap\\r"],
+      [400, "g2}c"],
+      [300, "agent\\r"],
+      [600, "q"],
+    ],
+    24,
+    80,
+    home,
+  );
+  const store = CommentStore.fromJSON(
+    JSON.parse(readFileSync(join(home, "comments", basename(path(file))), "utf-8")),
+  );
+  const doc = parseDocument(readFileSync(file, "utf-8"));
+  assert.deepEqual(
+    store
+      .live()
+      .filter((c) => !c.text.startsWith("on "))
+      .map((c) => [c.text, store.resolve(c.anchor, doc)?.startLine]),
+    [
+      ["six", 5],
+      ["two", 1],
+      ["wrap", 1],
+      ["lap", 1],
+      ["agent", 5],
+    ],
+  );
+});
 
 test("go to source line 3, comment, quit", { skip: !usable }, () => {
   const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");

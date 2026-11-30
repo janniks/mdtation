@@ -402,15 +402,26 @@ export class TuiShell {
     this.move(dir === "down" ? 1 : -1, this.prefs.scroll === "page");
   }
 
-  /** Step one row. Plain: the caret moves and the window follows at the margin.
+  /** Step `n` rows, drawn once. Plain: the caret moves and the window follows at the margin.
    * With `page` the page scrolls and the caret keeps its screen row, taking the row that arrives
    * there. Where the page cannot scroll (an end of the file, empty rows) the caret moves instead:
    * scrolling never makes empty rows. */
-  private move(d: 1 | -1, page: boolean): void {
+  private move(d: 1 | -1, page: boolean, n = 1): void {
     const total = this.doc.lines.length;
     const rows = this.spans(this.lay());
-    const c = walk({ line: this.view.cursor, seg: this.seg }, d, total, rows);
+    const c = this.stride(d, n, rows);
     this.go(c.line, c.seg, page && free(this.view, d, total, rows) ? "hold" : "follow");
+  }
+
+  /** The caret `n` rows toward `d`, stopping early where it no longer moves. */
+  private stride(d: 1 | -1, n: number, rows: (l: number) => number): Caret {
+    let c = { line: this.view.cursor, seg: this.seg };
+    for (let i = 0; i < n; i++) {
+      const next = walk(c, d, this.doc.lines.length, rows);
+      if (next.line === c.line && next.seg === c.seg) break;
+      c = next;
+    }
+    return c;
   }
 
   /** A click outside an overlay that handles them: close it if it agrees, and swallow the click either way. */
@@ -1314,32 +1325,41 @@ export class TuiShell {
       case "nextComment":
       case "prevComment":
       case "nextAgent":
-      case "prevAgent":
-        this.go(
-          (id.startsWith("next") ? nextComment : prevComment)(
-            this.view,
-            total,
-            this.store,
-            this.doc,
-            id.endsWith("Agent") ? (c) => c.agent === true : undefined,
-          ).cursor,
-        );
+      case "prevAgent": {
+        // The `n`th comment; a lap back to the start or the first hit ends the walk early.
+        const to = id.startsWith("next") ? nextComment : prevComment;
+        const only = id.endsWith("Agent") ? (c: Comment) => c.agent === true : undefined;
+        let vp = this.view;
+        let hit: number | undefined;
+        for (let i = 0; i < (n ?? 1); i++) {
+          vp = to(vp, total, this.store, this.doc, only);
+          if (vp.cursor === this.view.cursor || vp.cursor === hit) break;
+          hit ??= vp.cursor;
+        }
+        if (n !== 0) {
+          this.go(vp.cursor);
+        }
         return;
+      }
       case "reply":
         this.reply();
         return;
     }
-    // The alternate keys step the other way round from what the `scroll` setting gives `j` and `k`.
-    if (id === "scrollDown" || id === "scrollUp") {
-      this.move(id === "scrollDown" ? 1 : -1, this.prefs.scroll !== "page");
+    if (n === 0) {
       return;
     }
-    // A page is the window's height less one, in screen rows; the caret keeps its row.
+    // The alternate keys step the other way round from what the `scroll` setting gives `j` and `k`.
+    if (id === "scrollDown" || id === "scrollUp") {
+      this.move(id === "scrollDown" ? 1 : -1, this.prefs.scroll !== "page", n ?? 1);
+      return;
+    }
+    // A page is the window's height less one, or the count, in screen rows; the caret keeps its row.
     if (id === "pageDown" || id === "pageUp") {
-      const rows = this.spans(this.lay());
-      let c = { line: this.view.cursor, seg: this.seg };
-      for (let i = 1; i < this.view.height; i++)
-        c = walk(c, id === "pageDown" ? 1 : -1, total, rows);
+      const c = this.stride(
+        id === "pageDown" ? 1 : -1,
+        n ?? this.view.height - 1,
+        this.spans(this.lay()),
+      );
       this.go(c.line, c.seg, "hold");
       return;
     }
