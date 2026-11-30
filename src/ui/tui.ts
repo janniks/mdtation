@@ -809,9 +809,10 @@ export class TuiShell {
     // Keep the scroll margin honest in screen rows (hidden lines take none, wrapped ones several).
     const total = this.doc.lines.length;
     const rows = this.spans(opts);
-    let line = this.view.cursor;
+    const first = this.view.first ?? 0;
+    let line = Math.max(first, this.view.cursor);
     // A line that lost its rows under the reader (flow on, fences hidden) hands the caret to the text above.
-    while (keep && line > 0 && rows(line) === 0) line--;
+    while (keep && line > first && rows(line) === 0) line--;
     const c = pin({ line, seg: this.seg }, total, rows);
     const t =
       keep && this.row !== undefined

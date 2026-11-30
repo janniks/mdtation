@@ -6,6 +6,7 @@
  * D: `render` stopped reading 2 x height lines below the top, so hidden lines starved the frame;
  *    and the caret mark was drawn by a line count.
  * E: `print` gave the frame one row per source line, so wrapped rows pushed the end off.
+ * F: the caret could rest on hidden front matter (cursor up, or a toggle that hid its line).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -136,4 +137,29 @@ describe("E: print", () => {
       assert.ok(out.includes(last), `"${last}" is missing; ${out.split("\n").length - 1} rows out`);
     });
   }
+});
+
+describe("F: hidden front matter", () => {
+  test("real terminal: cursor up at the top stays out of it", { skip: !usable }, async () => {
+    const rows = await real("test/fixtures/front-short.md", 100, 20, ["keys:kk"]);
+    assert.ok(!rows.some((r) => r.includes("human-reviewable")), rows.slice(1, 5).join(" / "));
+  });
+
+  test(
+    "real terminal: hiding the fence under the caret keeps it out",
+    { skip: !usable },
+    async () => {
+      // Settings: cycle Code fences twice, ticks to lines to hidden, with the caret on the opener.
+      const rows = await real("test/fixtures/front-fence.md", 80, 16, [
+        "keys:/",
+        "keys:settings",
+        "keys:\r",
+        "keys:fences",
+        "keys:\r",
+        "keys:\r",
+        "keys:\x1b",
+      ]);
+      assert.ok(rows[2]!.startsWith("> echo one"), rows.slice(1, 5).join(" / "));
+    },
+  );
 });
