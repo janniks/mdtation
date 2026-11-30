@@ -3,10 +3,15 @@
  * A: `hold` kept blank rows under the last line while text was hidden above (resize, reload, toggles).
  * B: `hold` kept blank rows above the first line (the page got shorter above the cursor).
  * C: `fit` never refilled once the caret had a row (rows that went away: notes, toggles).
+ * D: `render` stopped reading 2 x height lines below the top, so hidden lines starved the frame;
+ *    and the caret mark was drawn by a line count.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { end, fit, gap, hold, pin, type Caret } from "../src/core/caret.ts";
+import { parseDocument } from "../src/core/document.ts";
+import { render, span } from "../src/core/renderer.ts";
 import { createViewport, type Viewport } from "../src/core/viewport.ts";
 import { usable } from "./pty.ts";
 import { real } from "./real.ts";
@@ -60,5 +65,63 @@ describe("C: rows that went away under the window", () => {
     const v = vp(57, { offset: 32, cursor: 51 });
     const top = fit(v, { line: 51, seg: 0 }, 53, one, 19);
     assert.equal(wasted(v, top, 53, one), 0, `top ${JSON.stringify(top)}`);
+  });
+});
+
+describe("D: the frame", () => {
+  const files = [
+    "test/fixtures/front-short.md",
+    "test/fixtures/issue2-wrap.md",
+    "test/fixtures/issue9-lists.md",
+    "test/fixtures/issue9-merge.md",
+    "test/fixtures/sentences.md",
+    "test/tour.md",
+  ];
+  const sizes = [
+    [80, 21],
+    [120, 37],
+    [200, 57],
+    [60, 27],
+    [90, 47],
+  ] as const;
+  for (const file of files) {
+    for (const flow of [false, true]) {
+      test(`fills the window at every top line: ${file}${flow ? ", flow on" : ""}`, () => {
+        const doc = parseDocument(readFileSync(file, "utf-8"));
+        for (const [width, height] of sizes) {
+          for (let offset = 0; offset < doc.lines.length; offset++) {
+            const v = createViewport(offset, offset, width, height);
+            let left = 0;
+            for (let l = offset; l < doc.lines.length; l++) left += span(doc, l, v, { flow });
+            assert.equal(
+              render(doc, v, { flow }).length,
+              Math.min(height, left),
+              `${width}x${height}, top line ${offset + 1}`,
+            );
+          }
+        }
+      });
+    }
+  }
+
+  test("the caret mark shows on a cursor line further down than the window has rows", () => {
+    // Flow on: 7 source lines make 2 rows, so line 122 is on screen in a 57-row window from the top.
+    const doc = parseDocument(readFileSync("test/fixtures/sentences.md", "utf-8"));
+    const frame = render(doc, createViewport(0, 121, 200, 57), { flow: true });
+    assert.ok(
+      frame.some((r) => r.startsWith(">")),
+      "no row carries the caret",
+    );
+  });
+
+  test("real terminal: flow on fills the window", { skip: !usable }, async () => {
+    const rows = await real("test/fixtures/sentences.md", 200, 30, [
+      "keys:/",
+      "keys:flow paragraphs",
+      "keys:\r",
+    ]);
+    // 27 body rows: the heading, then a paragraph and a blank row each, 12 paragraphs deep.
+    const n = rows.filter((r) => r.includes("Paragraph")).length;
+    assert.ok(n >= 12, `${n} paragraphs on screen`);
   });
 });

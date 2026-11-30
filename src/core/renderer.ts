@@ -428,11 +428,8 @@ export function render(doc: Document, vp: Viewport, opts: RenderOptions = {}): s
   for (const m of opts.markers ?? []) {
     counts.set(m, (counts.get(m) ?? 0) + 1);
   }
-  const cursorOn = vp.cursor >= vp.offset && vp.cursor < vp.offset + vp.height;
   const start = Math.max(0, vp.offset);
   const height = Math.max(0, vp.height);
-  // Hidden lines take no row, so look past `height` lines to fill the screen.
-  const end = Math.min(doc.lines.length, start + 2 * height);
   const width = gutter(doc, opts);
   const blank = " ".repeat(width - GUTTER_WIDTH);
   const cols = Math.max(1, vp.width - width);
@@ -446,7 +443,8 @@ export function render(doc: Document, vp: Viewport, opts: RenderOptions = {}): s
       lines.push(row);
     }
   };
-  for (let i = start; i < end && lines.length < height; i++) {
+  // Hidden lines take no row, so read on until the screen is full, however many lines that takes.
+  for (let i = start; i < doc.lines.length && lines.length < height; i++) {
     if (hidden(doc, i, opts)) {
       continue;
     }
@@ -471,7 +469,7 @@ export function render(doc: Document, vp: Viewport, opts: RenderOptions = {}): s
     chunks.forEach((chunk, ri) => {
       const g =
         ri === 0
-          ? gutterFor(i, vp, cursorOn && at === 0, counts, opts)
+          ? gutterFor(i, vp, at === 0, counts, opts)
           : i === vp.cursor && ri === at
             ? caret(opts)
             : "  ";
