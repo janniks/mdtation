@@ -351,7 +351,10 @@ export class TuiShell {
     this.drop();
     // A click before the overlay must not pair with one after it.
     this.tap.at = 0;
-    o.node.borderStyle = this.prefs.corners === "round" ? "rounded" : "single";
+    // Setting a style turns a border on, so a borderless overlay (the find row) keeps none.
+    if (o.node.border) {
+      o.node.borderStyle = this.prefs.corners === "round" ? "rounded" : "single";
+    }
     this.overlay = o;
     this.renderer.root.add(o.node);
     this.renderer.requestRender();
@@ -1208,8 +1211,8 @@ export class TuiShell {
 
   /** Make `h` the current hit and put the caret on its wrap row. On screen the page stays;
    * off screen its row lands where the caret is (or on top, by `land`). */
-  private reach(h: Hit): void {
-    this.find = { query: this.query ?? "", line: h.line, at: h.at };
+  private reach(h: Hit, query: string): void {
+    this.find = { query, line: h.line, at: h.at };
     const opts = { ...this.lay(), find: this.find };
     const cols = Math.max(1, this.view.width - gutter(this.doc, opts));
     const code = slab(opts.color === true, true);
@@ -1245,7 +1248,7 @@ export class TuiShell {
       this.draw("NO MATCH");
       return;
     }
-    this.reach(hits[s.i]!);
+    this.reach(hits[s.i]!, q);
     // `go` already landed the caret; holding its row keeps the page where it is.
     this.draw(`${s.i + 1} OF ${hits.length}${s.wrapped ? "  WRAPPED" : ""}`, true);
   }
@@ -1265,21 +1268,48 @@ export class TuiShell {
       case "goto":
         this.palette("type a line number…");
         return;
-      case "search":
-        this.open(
-          new Prompt(this.renderer, {
-            title: "Find",
-            submit: (q) => {
-              if (q) {
-                this.query = q;
-                this.find = { query: q };
-                this.hunt(1);
-              }
-            },
-            close: () => this.close(),
-          }),
-        );
+      case "search": {
+        // Typing searches from the place the prompt opened at; Escape goes back there.
+        const { cursor, offset, skip } = this.view;
+        const { seg, row, find } = this;
+        const back = () => {
+          this.view = { ...this.view, cursor, offset, skip };
+          this.seg = seg;
+          this.row = row;
+          this.find = find;
+        };
+        const prompt = new Prompt(this.renderer, {
+          title: "Find",
+          foot: true,
+          hint: "find…  : for commands",
+          input: (q) => {
+            back();
+            const hits = q ? this.hits(q) : [];
+            const s = hop(hits, { line: cursor, at: -1 }, 1);
+            prompt.note(!q ? "" : s.i < 0 ? "no matches" : `${s.i + 1} of ${hits.length}`);
+            if (s.i < 0) {
+              this.find = q ? { query: q } : find;
+              this.draw(undefined, true);
+            } else {
+              this.reach(hits[s.i]!, q);
+            }
+          },
+          submit: (q) => {
+            if (q) {
+              this.query = q;
+              this.find = { query: q };
+              this.hunt(1);
+            }
+          },
+          close: () => {
+            back();
+            this.close();
+            this.draw(undefined, true);
+          },
+        });
+        this.open(prompt);
         return;
+      }
       case "next":
       case "prev":
         this.hunt(id === "next" ? 1 : -1);

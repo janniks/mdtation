@@ -524,3 +524,38 @@ test("n and N step and wrap; Escape puts the highlight away", { skip: !usable },
   assert.match(raw, /48;2;46;74;94/);
   assert.doesNotMatch(after, /48;2;46;74;94|48;2;63;106;136/);
 });
+
+test("the find prompt searches as you type; Escape goes back", { skip: !usable }, () => {
+  const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+  const lines = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} plain text`);
+  for (const i of [2, 5, 8]) lines[i] = `Line ${i + 1} has a needle`;
+  lines[40] = "Line 41 has the other word";
+  writeFileSync(file, lines.join("\n"));
+  const { raw, home } = tui(file, [
+    [1500, "/"],
+    [400, "nee"],
+    [400, "\\177\\177\\177zzz"],
+    [400, "\\033"],
+    [300, "c"],
+    [300, "escaped\\r"],
+    [400, "/"],
+    [300, "needle\\r"],
+    [400, "/"],
+    [300, "other"],
+    [400, "\\033"],
+    [300, "n"],
+    [300, "c"],
+    [300, "earlier\\r"],
+    [600, "q"],
+  ]);
+  const text = stripVTControlCharacters(raw);
+  assert.match(text, /: for commands/);
+  assert.match(text, /1 of 3/);
+  // Cells that already hold the right character are not written again, such as the space here.
+  assert.match(text, /no ?matches/);
+  assert.match(raw, /48;2;63;106;136/);
+  assert.deepEqual(saved(home, file), [
+    ["escaped", 0],
+    ["earlier", 5],
+  ]);
+});

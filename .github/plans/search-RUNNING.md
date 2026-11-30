@@ -115,8 +115,8 @@ The prompt is the existing centred `Prompt`, not live yet.
   - With the prompt open the frame's last row starts with `/` and ends with the count; every other row equals the frame without the prompt.
   - If the test renderer cannot run under `npm test`, keep the scenario file in `.github/specs/search/` and note the command in the log.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] A keystroke in the prompt on the 5,000-line document draws in under 50 ms; the figure goes in the log.
+  - [x] All tests above pass.
+  - [x] A keystroke in the prompt on the 5,000-line document draws in under 50 ms; the figure goes in the log.
 - Changeset line: "The find prompt sits on the status row and searches as you type, with a count; Escape goes back to where you were."
 
 ## Not in this plan
@@ -138,3 +138,8 @@ Append one bullet per commit: date, slice, commit, note.
   - `step` landed in slice 1 already (the first jump uses it); slice 2 adds the commands, badges and the clear.
   - The query lives apart from the highlight, so `n` after Escape lights it again.
   - PTY: the badge is written as changed cells only, so after `SAVED` the test looks for `WRAPP`.
+- 2026-11-30, slice 3, `feat(search): live find prompt on the status row`.
+  - Test renderer scenario: `.github/specs/search/frame.ts`, run `timeout 60 bun .github/specs/search/frame.ts` (OpenTUI native, so not in `npm test`).
+  - Keystroke on 5,000 lines: 33 to 38 ms for the first (builds the plain-text cache), then 1.3 to 2.2 ms.
+  - The shell set a border style on every overlay, which turned a border on; it now styles only bordered ones.
+  - The last-body-row PTY check is covered by the frame scenario instead (every row but the last equals the frame without the prompt).
