@@ -306,6 +306,7 @@ The full-screen TUI runs under Bun. Under Node, mdtation renders to stdout inste
 | `[` `]` | previous, next comment |
 | `a` | show all comments |
 | `/` | find in the file |
+| `n` `N` | next, previous match (`Esc` clears the highlight) |
 | `:` | command palette (`:42` goes to line 42) |
 | `m` | hide or show the menu bar |
 | `?` | help |

@@ -483,3 +483,44 @@ test(
     assert.match(raw, /48;2;63;106;136/);
   },
 );
+
+test("n and N step and wrap; Escape puts the highlight away", { skip: !usable }, () => {
+  const file = join(mkdtempSync(join(tmpdir(), "mdt-tui-")), "doc.md");
+  const lines = Array.from({ length: 60 }, (_, i) => `Line ${i + 1} plain text`);
+  for (const i of [2, 5, 8]) lines[i] = `Line ${i + 1} has a needle`;
+  writeFileSync(file, lines.join("\n"));
+  const { raw, home } = tui(file, [
+    [1500, "n"],
+    [400, "/"],
+    [300, "needle"],
+    [300, "\\r"],
+    [400, "n"],
+    [300, "n"],
+    [300, "c"],
+    [300, "third\\r"],
+    [400, "n"],
+    [300, "c"],
+    [300, "wrapped\\r"],
+    [400, "N"],
+    [300, "c"],
+    [300, "back\\r"],
+    [400, "n"],
+    [400, "\\033"],
+    [400, "G"],
+    [400, "g"],
+    [600, "q"],
+  ]);
+  assert.deepEqual(saved(home, file), [
+    ["third", 8],
+    ["wrapped", 2],
+    ["back", 8],
+  ]);
+  const text = stripVTControlCharacters(raw);
+  assert.match(text, /NO SEARCH/);
+  // Only changed cells are written: after `SAVED` the badge's last two letters are already there.
+  assert.match(text, /WRAPP/);
+  // After Escape a full repaint of the first screen shows no hit slab (#2e4a5e, #3f6a88).
+  const after = raw.slice(raw.lastIndexOf("WRAPP"));
+  assert.match(raw, /48;2;46;74;94/);
+  assert.doesNotMatch(after, /48;2;46;74;94|48;2;63;106;136/);
+});

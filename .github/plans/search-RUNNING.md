@@ -88,8 +88,8 @@ The prompt is the existing centred `Prompt`, not live yet.
   - `n` in a fresh session: raw output matches `NO SEARCH`.
   - Escape, then `G` and `g` (a full repaint of the first screen): the output after the Escape burst holds no match background.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] Help lists `n`, `N` and `Esc` under `Cursor`.
+  - [x] All tests above pass.
+  - [x] Help lists `n`, `N` and `Esc` under `Cursor`.
 - Changeset line: "`n` and `N` step to the next and previous match and wrap at the ends; Escape puts the highlight away."
 
 ## Slice 3: live prompt on the status row
@@ -134,3 +134,7 @@ Append one bullet per commit: date, slice, commit, note.
   - `scan` over 5,000 lines of `test/tour.md` under bun: 21 to 24 ms, so the plain text is cached; cached 0.6 to 0.9 ms.
   - The palette input focuses at once, so `:42` Enter in one burst works (PAPERCUTS).
   - PTY suite: run with `node --import tsx --test test/tui.test.ts`; under `npm test` it skips (`node_modules/.bin/bun` shim).
+- 2026-11-30, slice 2, `feat(search): n and N step through matches, Escape clears`.
+  - `step` landed in slice 1 already (the first jump uses it); slice 2 adds the commands, badges and the clear.
+  - The query lives apart from the highlight, so `n` after Escape lights it again.
+  - PTY: the badge is written as changed cells only, so after `SAVED` the test looks for `WRAPP`.

@@ -69,6 +69,7 @@ MDTATION_THEME=light mdtation plans/auth.md
 | `[` `]` | previous, next comment |
 | `a` | show all comments |
 | `/` | find in the file |
+| `n` `N` | next, previous match (`Esc` clears the highlight) |
 | `:` | command palette (`:42` goes to line 42) |
 | `m` | hide or show the menu bar |
 | `?` | help |

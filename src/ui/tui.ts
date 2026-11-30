@@ -279,7 +279,9 @@ export class TuiShell {
   private ids = new Map<number, string[]>();
   /** Where and when the body was last clicked, for `again()`. */
   private tap = { at: 0, line: -1, seg: -1 };
-  /** The search: its query, and the current hit once a jump landed on one. */
+  /** The last query, kept after the highlight is cleared so `n` lights it again. */
+  private query?: string;
+  /** The highlight: its query, and the current hit once a jump landed on one. */
   private find?: { query: string; line?: number; at?: number };
   /** Plain rendered text per line for `hits`, and what it was rendered for. */
   private plain?: { doc: Document; key: string; text: string[] };
@@ -672,6 +674,10 @@ export class TuiShell {
     };
     this.doc = next;
     this.store.rebase(next);
+    // The current hit may be gone; the next `n` starts from the caret.
+    if (this.find) {
+      this.find = { query: this.find.query };
+    }
     this.view = { ...this.fit(), cursor: line };
     this.draw("RELOADED", true);
   }
@@ -1203,7 +1209,7 @@ export class TuiShell {
   /** Make `h` the current hit and put the caret on its wrap row. On screen the page stays;
    * off screen its row lands where the caret is (or on top, by `land`). */
   private reach(h: Hit): void {
-    this.find = { query: this.find?.query ?? "", line: h.line, at: h.at };
+    this.find = { query: this.query ?? "", line: h.line, at: h.at };
     const opts = { ...this.lay(), find: this.find };
     const cols = Math.max(1, this.view.width - gutter(this.doc, opts));
     const code = slab(opts.color === true, true);
@@ -1217,6 +1223,31 @@ export class TuiShell {
     } else {
       this.go(h.line, seg, "hold", this.prefs.land === "cursor" ? (this.row ?? 0) : 0);
     }
+  }
+
+  /** Step to the next (`dir` 1) or previous hit: from the current one while the caret is on its
+   * line, else from the caret line. The badge says where it landed. */
+  private hunt(dir: 1 | -1): void {
+    const q = this.query;
+    if (!q) {
+      this.draw("NO SEARCH");
+      return;
+    }
+    this.find ??= { query: q };
+    const f = this.find;
+    const hits = this.hits(q);
+    const from =
+      f.at !== undefined && f.line === this.view.cursor
+        ? { line: f.line, at: f.at }
+        : { line: this.view.cursor, at: -1 };
+    const s = hop(hits, from, dir);
+    if (s.i < 0) {
+      this.draw("NO MATCH");
+      return;
+    }
+    this.reach(hits[s.i]!);
+    // `go` already landed the caret; holding its row keeps the page where it is.
+    this.draw(`${s.i + 1} OF ${hits.length}${s.wrapped ? "  WRAPPED" : ""}`, true);
   }
 
   /** Run a command by id; `n` is the count typed before its key, if any. */
@@ -1239,21 +1270,23 @@ export class TuiShell {
           new Prompt(this.renderer, {
             title: "Find",
             submit: (q) => {
-              if (!q) {
-                return;
+              if (q) {
+                this.query = q;
+                this.find = { query: q };
+                this.hunt(1);
               }
-              this.find = { query: q };
-              const hits = this.hits(q);
-              const at = hop(hits, { line: this.view.cursor, at: -1 }, 1).i;
-              if (at < 0) {
-                this.draw("NO MATCH");
-                return;
-              }
-              this.reach(hits[at]!);
             },
             close: () => this.close(),
           }),
         );
+        return;
+      case "next":
+      case "prev":
+        this.hunt(id === "next" ? 1 : -1);
+        return;
+      case "clear":
+        this.find = undefined;
+        this.draw(undefined, true);
         return;
       case "outline": {
         if (!this.doc.headings.length) {
