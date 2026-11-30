@@ -492,3 +492,28 @@ Unchecked entries are swept on occasional cleanup passes.
 - [ ] "Download PDF" is the browser's print dialog for v1
   - alternative: a PDF library that writes the file
   - why: no bytes and no dependency; the owner said "download" and has not ruled.
+
+## 2026-11-30 — empty screen
+
+- [x] Passive events refill the window: resize, file reload and view toggles leave no blank rows while text is off screen, and the cursor line moves only as far as filling needs.
+  - alternative: keep the 2026-11-12 (stable.md) rule, empty rows stay until the reader scrolls or jumps.
+  - why: reversal of 2026-11-12 for passive events only; the kept rows read as a broken, empty screen.
+  - verdict: owner asked an advisory panel (Fable, Codex), both picked B.
+- [ ] Section jumps keep their landing: the heading holds its row, blank rows may stay under the end of the file, never above line 1.
+  - alternative: refill there too, so a heading near the end lands lower.
+  - why: panel option B; the reader asked for that row.
+- [ ] The first move after a section jump refills the blank rows under the end, so the page shifts once.
+  - alternative: keep them until the top steps up past them, as before.
+  - why: one rule in `fit`; the panel said scrolling drops them.
+- [ ] A section jump near the start now clamps at line 1, so the heading sits higher than the cursor row.
+  - alternative: the empty rows above line 1 from 2026-11-12 (outline.md).
+  - why: never blank rows above line 1, in any case.
+- [ ] Page keys keep the caret's screen row and move the window `height - 1` rows; at an end the caret goes on to the last or first row.
+  - alternative: move the caret to the window edge, as vim's `ctrl+f` does.
+  - why: the old line step kept the caret row too; only its unit changed.
+- [ ] Picking a cycler value in the palette (`Hide code fences`) still redraws without the row hold.
+  - alternative: route it through the same hold as the menu and settings.
+  - why: out of scope here; it refills either way now.
+- [ ] The two list fixtures from the audit are reworded (names, links) to keep the shape without real project names.
+  - alternative: commit them as captured.
+  - why: the repo is public.
