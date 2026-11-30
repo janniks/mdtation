@@ -13,7 +13,8 @@ Rename this file to `search-RUNNING.md` when the build starts.
 - Every slice: `npm test`, `npm run typecheck`, `npm run lint`, `npm run fmt:check` pass.
 - All slices share one changeset, `.changeset/search.md` (patch); each slice adds its line.
 - Key map: pending panel. Do not start slice 1 until the spec's "Keys" section no longer says so.
-  - The chords below (`/`, `ctrl+f`, `p`, `ctrl+p`, `escape`) are the current proposal; swap in the final map, the tasks stay the same.
+  - The chords below (`/`, `p`, `escape`) are the current proposal; swap in the final map, the tasks stay the same.
+  - Owner rule: no new ctrl keys; new bindings are plain keys or shift+key only.
   - Fixed either way: the key change ships in slice 1, in one release, with one "Changed:" changeset line.
 
 ## Slice 1: `/` finds a word
@@ -26,7 +27,7 @@ The prompt is the existing centred `Prompt`, not live yet.
   - `src/core/search.ts`: `find`, `mark`, `scan`.
   - `src/core/sgr.ts`, `src/core/theme.ts`: background codes `44` (match) and `45` (current) in both palettes.
   - `src/core/renderer.ts`: `RenderOptions.find`, exported `body`, used by `flow` and the table line.
-  - `src/core/commands.ts`: `search`, title `Find in file`, category `Cursor`, keys `/`, `ctrl+f`, `menu: false`, empty handler; `palette` keys become `p`, `ctrl+p`.
+  - `src/core/commands.ts`: `search`, title `Find in file`, category `Cursor`, key `/`, `menu: false`, empty handler; the `palette` key becomes `p`.
   - `src/ui/palette.ts`: the header comment names `p`.
   - `README.md`: `/` is find, `p` is the palette.
   - Existing tests that open the palette with `/` switch to `p` (`test/commands.test.ts`, PTY tests in `test/tui.test.ts`).
@@ -49,10 +50,9 @@ The prompt is the existing centred `Prompt`, not live yet.
 - Test, `test/tui.test.ts` (PTY)
   - File with `needle` on source line 5 only.
   - Keys: `/`, `needle`, Enter, `c`, a comment, Enter, `q`.
-  - The same through `\x06` (ctrl+f), and through `p`, `find in`, Enter, `needle`, Enter.
-  - `\x10` (ctrl+p) opens the palette: `find in`, Enter, `needle`, Enter lands the same.
+  - The same through the palette: `p`, `find in`, Enter, `needle`, Enter.
 - Tests, `test/commands.test.ts`
-  - `/` and `ctrl+f` match `search`; `p` and `ctrl+p` match `palette`; no chord is listed twice in the table.
+  - `/` matches `search`; `p` matches `palette`; no chord is listed twice in the table.
   - The saved comment resolves to `startLine === 4`.
   - The raw output holds the truecolor background of the current-match colour.
 - Acceptance
@@ -61,7 +61,7 @@ The prompt is the existing centred `Prompt`, not live yet.
   - [ ] Help shows `/` for Find in file and `p` for the palette (the first key is the one shown).
   - [ ] `grep` finds no text that calls `/` the palette key in `README.md`, `src/` or the site copy.
   - [ ] `scan` over a 5,000-line document is timed once under bun; the figure goes in the log. Above 16 ms: cache per document, query, options and width. Below: no cache.
-- Changeset line: "Changed: `/` now finds in the file, as in `less` and vim, and the command palette moved to `p` (`ctrl+p` works too). `ctrl+f` finds as well. Every match is highlighted; lowercase ignores case, a capital makes it exact."
+- Changeset line: "Changed: `/` now finds in the file, as in `less` and vim, and the command palette moved to `p`. Every match is highlighted; lowercase ignores case, a capital makes it exact."
 
 ## Slice 2: `n`, `N` and Escape
 

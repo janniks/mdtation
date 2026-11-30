@@ -147,7 +147,7 @@ Each bullet is a decision; the sub-bullet is the reason.
 
 The key strings here are pending panel; the command ids and the palette row are final.
 
-- `/` and `ctrl+f` open the prompt; both ship in the first release.
+- `/` opens the prompt, from the first release.
 - Palette row `Find in file`, command id `search`.
   - The palette filter reads title and id, so both "find" and "search" find it.
 - `n`, `shift+n`, `escape`: free today.
@@ -189,23 +189,21 @@ The key strings here are pending panel; the command ids and the palette row are 
 - `/`: the only real one. Palette today, search in `less`, `vim`, `bat`, `delta`.
 - `p`: free in the TUI at 9e249bb. In the web app `p` is "Download PDF".
 - `n`, `shift+n`: no owner in the TUI. In the web app `n` is "New file".
-- `ctrl+f`: free. Page-forward in vim; mdtation pages with `ctrl+d` and `ctrl+u`.
-- `ctrl+p`: free.
 - `escape`: free in VIEW mode; every overlay takes it first.
 - `?`: Help here, backward search in `less` and `vim`.
 - `:`: Go to line here, the command line in vim.
 
 ### New bindings (pending panel)
 
+Owner rule: no new ctrl keys; a new binding is a plain key or shift plus a key.
 An advisory panel is reviewing the key map; nothing in this list is final until the owner sends it.
 Pending panel: the keys for find, the palette, the outline, go to line and clear highlight.
 `n` and `shift+n` are not on the panel's list.
 
-- Pending panel. `/`, `ctrl+f`: Find in file. `/` is the breaking change.
+- Pending panel. `/`: Find in file. This is the breaking change.
   - The key the issue asks for, and the reflex of everyone coming from a pager.
-  - `/` is listed first, so help and hints show it.
-- Pending panel. `p`, `ctrl+p`: Command palette. `p` is listed first.
-  - One plain key, as `o` is for the outline; `ctrl+p` for the VS Code habit.
+- Pending panel. `p`: Command palette.
+  - One plain key, as `o` is for the outline.
   - Not `:`: it is go to line, released, and the digit rule in `goto-line.md` builds on it.
 - `n`, `shift+n`: Next match, Previous match.
 - Pending panel. `escape`: Clear search highlight.
@@ -229,7 +227,7 @@ Holds for whichever keys the panel picks: one release, no staged flip, no settin
   - Thread text is found with `a` (Show all) today.
 - Outline: unchanged. `o` filters headings by fuzzy match; search is literal and reads the body.
   - The highlight stays lit while the outline previews.
-- Web app (`web/`): no find of its own; the browser's `ctrl+f` searches the rendered page and ignores case.
+- Web app (`web/`): no find of its own; the browser's own find searches the rendered page and ignores case.
   - Same model as here: rendered text, lowercase ignores case.
   - `n` differs (New file there, next match here); no web work in this spec.
 - Issue #10, item 4 (outline): covered by `o`, unreleased in `.changeset/outline.md`.
@@ -251,7 +249,7 @@ Holds for whichever keys the panel picks: one release, no staged flip, no settin
   - `body(doc, line, opts, cols)`, exported: the styled line before wrapping (table row or `bodyFor`), marked when `find` is set.
   - `flow` and the table branch of `render` call it; nothing else moves.
 - `src/core/sgr.ts`, `src/core/theme.ts`: two background codes (`44`, `45`) and their colours in both palettes.
-- `src/core/commands.ts`: `search` (`/`, `ctrl+f`), `next`, `prev`, `clear` with empty handlers; `palette` moves to `p`, `ctrl+p`.
+- `src/core/commands.ts`: `search` (`/`), `next`, `prev`, `clear` with empty handlers; `palette` moves to `p`.
 - `src/ui/prompt.ts`: options `foot` (one row on the status row, no border), `input(text)` (called per keystroke) and `hint` (the empty text), and a `note(text)` method for the count.
 - `src/ui/tui.ts`: one field `find?: { query, line?, at? }`, four cases in `run`, `find` passed in `paint`.
   - The wrap row of a hit: the first row of `flow()` that carries the current-match colour.
@@ -283,9 +281,8 @@ Unchecked entries wait for the panel's key map.
 
 - [x] Find takes its final key in the first release, with no staged flip.
 - [ ] Pending panel: `/` is that key.
-- [ ] Pending panel: the palette moves to `p`, with `ctrl+p` as a second key; the find prompt hints `p for commands`.
-- [ ] Pending panel: `ctrl+f` opens find too.
-  - may be overruled: drop it and keep `/` only.
+- [x] No new ctrl keys: new bindings are plain keys or shift plus a key (owner rule).
+- [ ] Pending panel: the palette moves to `p`; the find prompt hints `p for commands`.
 - [x] A match off screen lands on the caret's screen row, following `land`.
   - may be overruled: `margin` rows under the top, as other jumps do.
 - [x] Hidden text never matches (a link target while links are hidden, hidden frontmatter).
