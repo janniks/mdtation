@@ -5,7 +5,7 @@ Renamed back to `search.md` when the build is done.
 
 ## Before the first slice
 
-- Built on `a9805f8` while `fix/void` is being finished; rebase `feat/search` onto it once it is clean.
+- Built on `a9805f8`, then rebased onto `feat/counts` (3db84e4, which holds `fix/void` 9ec0cde).
 - Do not edit `src/core/caret.ts` or `src/core/viewport.ts`.
 - `src/core/renderer.ts`: touch only `RenderOptions`, `flow`, the new `body`, and the table line in the `render` loop.
 - `src/ui/tui.ts`: call `go()`, do not change it.
@@ -143,3 +143,8 @@ Append one bullet per commit: date, slice, commit, note.
   - Keystroke on 5,000 lines: 33 to 38 ms for the first (builds the plain-text cache), then 1.3 to 2.2 ms.
   - The shell set a border style on every overlay, which turned a border on; it now styles only bordered ones.
   - The last-body-row PTY check is covered by the frame scenario instead (every row but the last equals the frame without the prompt).
+- 2026-11-30, rebase: `feat/search` onto `fix/void` 9ec0cde, then `--onto feat/counts` 3db84e4; conflicts only in the notes files and `tui.ts` (counts' `jump()` kept as the one line jump; the palette row calls it).
+  - `fix(search): off-screen hits land as section jumps do`: on `fix/void`, `hold` refills; an off-screen hit uses `land`.
+  - `test/void.test.ts` opened the palette with `/`; now `:` (PAPERCUTS).
+- 2026-11-30, gates on the final head: `node --import tsx --test test/*.test.ts` 391/391, 0 skipped (`npm test` 358 pass, 33 skipped: its `bun` shim); `tsc` clean; oxlint 0 errors; oxfmt clean; `bun .github/specs/search/frame.ts` ok.
+  - Real pty on `test/tour.md` 80x24 (`research/search/shots/`): `/` shows `find…  : for commands`; `bold` shows `1 of 3`; Enter `1 OF 3` on Ln 10; `n` `2 OF 3` Ln 11; `N` back to Ln 10; Escape `VIEW`, slabs gone; `:` palette; `:42` one row `Go to line 42`; Enter lands on Ln 42.

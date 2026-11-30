@@ -1,7 +1,7 @@
 # Search in the file
 
 Status: final; the key map was decided by the owner on 2026-11-30 (see "Keys").
-Plan: `.github/plans/search.md` (`search-RUNNING.md` while building).
+Plan: `.github/plans/search.md`.
 Source: GitHub issue #10, item 3 (and a check of item 4).
 
 ## Why
