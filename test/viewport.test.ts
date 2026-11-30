@@ -1,13 +1,6 @@
 import { strict as assert } from "node:assert";
 import { test, describe } from "node:test";
-import {
-  createViewport,
-  clampViewport,
-  jumpToLine,
-  moveCursor,
-  pageDown,
-  pageUp,
-} from "../src/core/viewport.ts";
+import { createViewport, clampViewport, jumpToLine, moveCursor } from "../src/core/viewport.ts";
 
 const W = 80;
 const TOTAL = 100;
@@ -45,18 +38,6 @@ describe("viewport", () => {
     const v = moveCursor(vp(15, 18, 5), 10, 20);
     assert.equal(v.cursor, 19);
     assert.equal(v.offset, 15);
-  });
-
-  test("pageDown advances window and cursor by a page", () => {
-    const v = pageDown(vp(0, 0, 10), TOTAL);
-    assert.equal(v.cursor, 9);
-    assert.equal(v.offset, 9);
-  });
-
-  test("pageUp reverses", () => {
-    const v = pageUp(vp(20, 25, 10), TOTAL);
-    assert.equal(v.cursor, 16);
-    assert.equal(v.offset, 11);
   });
 
   test("jumpToLine sets cursor and scrolls on screen", () => {

@@ -1329,6 +1329,15 @@ export class TuiShell {
       this.move(id === "scrollDown" ? 1 : -1, this.prefs.scroll !== "page");
       return;
     }
+    // A page is the window's height less one, in screen rows; the caret keeps its row.
+    if (id === "pageDown" || id === "pageUp") {
+      const rows = this.spans(this.lay());
+      let c = { line: this.view.cursor, seg: this.seg };
+      for (let i = 1; i < this.view.height; i++)
+        c = walk(c, id === "pageDown" ? 1 : -1, total, rows);
+      this.go(c.line, c.seg, "hold");
+      return;
+    }
     if (id === "cursorDown" || id === "cursorUp") {
       if (n !== null) {
         if (n === 0) {

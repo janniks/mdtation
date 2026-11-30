@@ -5,8 +5,7 @@
  * terminal. The OpenTUI shell owns the real width/height and feeds keyboard /
  * mouse input to these transitions.
  *
- * Invariants after every *cursor* transition (moveCursor / pageDown / pageUp /
- * jumpToLine):
+ * Invariants after every *cursor* transition (moveCursor / jumpToLine):
  *   - 0 <= cursor <= total - 1          (when total > 0)
  *   - 0 <= offset <= maxOffset          (maxOffset = max(0, total - height + margin))
  *   - offset+margin <= cursor <= offset+height-1-margin  (cursor stays inside the margin)
@@ -103,17 +102,6 @@ export function clampViewport(vp: Viewport, total: number): Viewport {
 /** Move the cursor by `delta` rows and scroll it on-screen. */
 export function moveCursor(vp: Viewport, delta: number, total: number): Viewport {
   return withCursorVisible({ ...vp, cursor: vp.cursor + delta }, total);
-}
-
-/** Advance the window one page (height-1) and follow with the cursor. */
-export function pageDown(vp: Viewport, total: number): Viewport {
-  const step = Math.max(1, vp.height - 1);
-  return anchor({ ...vp, offset: vp.offset + step, cursor: vp.cursor + step }, total);
-}
-
-export function pageUp(vp: Viewport, total: number): Viewport {
-  const step = Math.max(1, vp.height - 1);
-  return anchor({ ...vp, offset: vp.offset - step, cursor: vp.cursor - step }, total);
 }
 
 /** Set the cursor to `line` (clamped) and scroll it on-screen. */

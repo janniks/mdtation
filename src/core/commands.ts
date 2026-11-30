@@ -7,7 +7,7 @@
  * Dispatch is pure and fully unit-tested: the OpenTUI shell just calls
  * `toChord(e)` -> `matchKey` -> `reduceCommand`.
  */
-import { jumpToLine, moveCursor, pageDown, pageUp } from "./viewport.ts";
+import { jumpToLine, moveCursor } from "./viewport.ts";
 import type { KeyAction, Viewport } from "./viewport.ts";
 import { CHECKS } from "./renderer.ts";
 
@@ -211,8 +211,8 @@ export type CmdHandler = (vp: Viewport, total: number) => KeyAction;
 export const HANDLERS: { readonly [K in CommandId]: CmdHandler } = {
   cursorDown: (vp, total) => ({ vp: moveCursor(vp, 1, total) }),
   cursorUp: (vp, total) => ({ vp: moveCursor(vp, -1, total) }),
-  pageDown: (vp, total) => ({ vp: pageDown(vp, total) }),
-  pageUp: (vp, total) => ({ vp: pageUp(vp, total) }),
+  pageDown: () => ({}),
+  pageUp: () => ({}),
   top: (vp, total) => ({ vp: jumpToLine(vp, 0, total) }),
   bottom: (vp, total) => ({ vp: jumpToLine(vp, Math.max(0, total - 1), total) }),
   goto: () => ({}),

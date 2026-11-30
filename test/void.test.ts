@@ -7,10 +7,13 @@
  *    and the caret mark was drawn by a line count.
  * E: `print` gave the frame one row per source line, so wrapped rows pushed the end off.
  * F: the caret could rest on hidden front matter (cursor up, or a toggle that hid its line).
+ * G: page keys stepped source lines, not screen rows, so wrapped text skipped unseen rows.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { end, fit, gap, hold, pin, type Caret } from "../src/core/caret.ts";
 import { parseDocument } from "../src/core/document.ts";
@@ -160,6 +163,29 @@ describe("F: hidden front matter", () => {
         "keys:\x1b",
       ]);
       assert.ok(rows[2]!.startsWith("> echo one"), rows.slice(1, 5).join(" / "));
+    },
+  );
+});
+
+/** Screen rows between the crumb and the footer, without the caret column. */
+const body = (rows: string[]) => rows.slice(2, -1).map((r) => r.slice(2));
+
+describe("G: page keys on wrapped text", () => {
+  // 60 paragraphs of 3 rows at 80 columns, every word distinct.
+  const file = join(mkdtempSync(join(tmpdir(), "mdt-page-")), "pages.md");
+  const text = Array.from({ length: 60 }, (_, i) =>
+    Array.from({ length: 40 }, (__, j) => `w${i}.${j}`).join(" "),
+  );
+  writeFileSync(file, `# Pages\n\n${text.join("\n\n")}\n`);
+
+  test(
+    "real terminal: ctrl+d turns the last row into the first, ctrl+u comes back",
+    { skip: !usable },
+    async () => {
+      const start = body(await real(file, 80, 24, []));
+      const down = body(await real(file, 80, 24, ["keys:\x04"]));
+      assert.equal(down[0], start.at(-1));
+      assert.deepEqual(body(await real(file, 80, 24, ["keys:\x04", "keys:\x15"])), start);
     },
   );
 });
