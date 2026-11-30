@@ -5,8 +5,10 @@
  * C: `fit` never refilled once the caret had a row (rows that went away: notes, toggles).
  * D: `render` stopped reading 2 x height lines below the top, so hidden lines starved the frame;
  *    and the caret mark was drawn by a line count.
+ * E: `print` gave the frame one row per source line, so wrapped rows pushed the end off.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { end, fit, gap, hold, pin, type Caret } from "../src/core/caret.ts";
@@ -124,4 +126,14 @@ describe("D: the frame", () => {
     const n = rows.filter((r) => r.includes("Paragraph")).length;
     assert.ok(n >= 12, `${n} paragraphs on screen`);
   });
+});
+
+describe("E: print", () => {
+  for (const file of ["test/fixtures/issue2-wrap.md", "test/fixtures/front-short.md"]) {
+    test(`prints the last line of ${file} at 80 columns`, { skip: !usable }, () => {
+      const out = spawnSync("bun", ["src/bin.ts", file, "print"], { encoding: "utf-8" }).stdout;
+      const last = readFileSync(file, "utf-8").trimEnd().split("\n").at(-1)!.slice(0, 20);
+      assert.ok(out.includes(last), `"${last}" is missing; ${out.split("\n").length - 1} rows out`);
+    });
+  }
 });

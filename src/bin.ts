@@ -97,7 +97,7 @@ function die(msg: string, code = 2): never {
 }
 
 async function stdoutRender(doc: Document): Promise<void> {
-  const width = process.stdout.columns ?? DEFAULT_WIDTH;
-  const vp = createViewport(0, 0, width, doc.lines.length);
+  // No height limit: wrapped lines take several rows, and print shows them all.
+  const vp = createViewport(0, 0, process.stdout.columns ?? DEFAULT_WIDTH, Infinity);
   process.stdout.write(renderFrame(doc, vp).join("\n") + "\n");
 }
