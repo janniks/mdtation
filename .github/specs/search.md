@@ -1,7 +1,7 @@
 # Search in the file
 
-Status: design final except the key map, which is pending panel (see "Keys").
-Plan: `.github/plans/search.md`.
+Status: final; the key map was decided by the owner on 2026-11-30 (see "Keys").
+Plan: `.github/plans/search.md` (`search-RUNNING.md` while building).
 Source: GitHub issue #10, item 3 (and a check of item 4).
 
 ## Why
@@ -85,7 +85,7 @@ Each bullet is a decision; the sub-bullet is the reason.
 
 - One row on top of the status row, full width: `/`, the input, the count at the right.
   - The `less` and `vim` place; it covers no body row, so the live highlight is never hidden.
-  - The centred `:` box would sit on the matches it previews.
+  - A centred box would sit on the matches it previews.
 - Opens empty.
   - `n` repeats the last query; prefilling needs select-all, which the input does not have.
 - Live: each keystroke searches again from the place the prompt was opened.
@@ -145,12 +145,11 @@ Each bullet is a decision; the sub-bullet is the reason.
 
 ### Triggers
 
-The key strings here are pending panel; the command ids and the palette row are final.
-
 - `/` opens the prompt, from the first release.
 - Palette row `Find in file`, command id `search`.
   - The palette filter reads title and id, so both "find" and "search" find it.
 - `n`, `shift+n`, `escape`: free today.
+- Palette rows `Next match`, `Previous match`, `Clear search highlight` (`next`, `prev`, `clear`).
 - `menu: false`, like `goto` and `outline`; no menu change.
 
 ## Keys
@@ -193,33 +192,33 @@ The key strings here are pending panel; the command ids and the palette row are 
 - `?`: Help here, backward search in `less` and `vim`.
 - `:`: Go to line here, the command line in vim.
 
-### New bindings (pending panel)
+### New bindings (decided)
 
+Owner decision of 2026-11-30, on the advisers' recommendation.
 Owner rule: no new ctrl keys; a new binding is a plain key or shift plus a key.
-An advisory panel is reviewing the key map; nothing in this list is final until the owner sends it.
-Pending panel: the keys for find, the palette, the outline, go to line and clear highlight.
-`n` and `shift+n` are not on the panel's list.
 
-- Pending panel. `/`: Find in file. This is the breaking change.
+- `/`: Find in file. This is the breaking change.
   - The key the issue asks for, and the reflex of everyone coming from a pager.
-- Pending panel. `p`: Command palette.
-  - One plain key, as `o` is for the outline.
-  - Not `:`: it is go to line, released, and the digit rule in `goto-line.md` builds on it.
-- `n`, `shift+n`: Next match, Previous match.
-- Pending panel. `escape`: Clear search highlight.
-- Pending panel. `o`: stays the outline. Search does not look at headings in any special way.
-- `?`: stays Help. `N` and the wrap cover backward search.
-- Pending panel. `:`: stays Go to line.
+- `:`: Command palette, moved off `/`.
+  - A fuzzy palette, not a vim ex line: it filters commands by title as before.
+  - A digits-only query shows one row, `Go to line N`, so `:42` Enter still goes to line 42.
+  - The standalone go-to-line prompt goes away.
+  - `Go to line` stays a palette command by name (no key); it opens the palette waiting for a number.
+- `n`, `shift+n`: Next match, Previous match, wrapping at the ends.
+- `escape`: Clear search highlight, in VIEW mode only; an open overlay takes Escape first.
+  - Also a palette row, `Clear search highlight`.
+- `o`: stays the outline. Search does not look at headings in any special way.
+- `?`: stays Help, over the backward search it means in `less` and `vim`.
+  - `N` and the wrap cover backward search.
+- No `p` binding, and no new ctrl keys anywhere.
 
 ### How the breaking change ships
 
-Holds for whichever keys the panel picks: one release, no staged flip, no setting.
-
 - In the first search release; no staged flip and no setting.
   - Users are few and below 1.0 every release is a patch.
-- One changeset line starts with "Changed:" and says `/` now searches and the palette moved to `p`.
-- The empty find prompt reads `find…  p for commands`, so a reader who wanted the palette sees where it went.
-- README key list changes by hand; the help dialog and palette hints follow from the command table.
+- One changeset line starts with "Changed:" and says `/` now finds and the palette moved to `:`, where `:42` still goes to line 42.
+- The empty find prompt reads `find…  : for commands`, so a reader who wanted the palette sees where it went.
+- README key list and the site copy change by hand; the help dialog and palette hints follow from the command table.
 
 ## Other parts
 
@@ -249,7 +248,8 @@ Holds for whichever keys the panel picks: one release, no staged flip, no settin
   - `body(doc, line, opts, cols)`, exported: the styled line before wrapping (table row or `bodyFor`), marked when `find` is set.
   - `flow` and the table branch of `render` call it; nothing else moves.
 - `src/core/sgr.ts`, `src/core/theme.ts`: two background codes (`44`, `45`) and their colours in both palettes.
-- `src/core/commands.ts`: `search` (`/`), `next`, `prev`, `clear` with empty handlers; `palette` moves to `p`.
+- `src/core/commands.ts`: `search` (`/`), `next`, `prev`, `clear` with empty handlers; `palette` moves to `:`; `goto` keeps no key.
+- `src/core/palette.ts`: `jump(query)`, the `Go to line N` row for a digits-only query.
 - `src/ui/prompt.ts`: options `foot` (one row on the status row, no border), `input(text)` (called per keystroke) and `hint` (the empty text), and a `note(text)` method for the count.
 - `src/ui/tui.ts`: one field `find?: { query, line?, at? }`, four cases in `run`, `find` passed in `paint`.
   - The wrap row of a hit: the first row of `flow()` that carries the current-match colour.
@@ -270,19 +270,20 @@ Holds for whichever keys the panel picks: one release, no staged flip, no settin
 - A selection seeds the prompt.
 - Counts: `3n`.
 - A `Go` menu with Find, Go to line, Go to section.
-- The `:` prompt on the status row too, so both prompts sit in one place.
+- The palette on the status row too, so both prompts sit in one place.
 - Whole word and regular expressions.
 
 ## Decided
 
 Owner decisions of 2026-11-30.
 Checked entries took the recommendation and the owner may still overrule them.
-Unchecked entries wait for the panel's key map.
 
 - [x] Find takes its final key in the first release, with no staged flip.
-- [ ] Pending panel: `/` is that key.
+- [x] `/` is that key.
 - [x] No new ctrl keys: new bindings are plain keys or shift plus a key (owner rule).
-- [ ] Pending panel: the palette moves to `p`; the find prompt hints `p for commands`.
+- [x] The palette moves to `:`; a digits-only query is `Go to line N`; the find prompt hints `: for commands`.
+  - No `p` binding; the standalone go-to-line prompt is gone.
+- [x] `?` stays Help; `:` is a fuzzy palette, not an ex line.
 - [x] A match off screen lands on the caret's screen row, following `land`.
   - may be overruled: `margin` rows under the top, as other jumps do.
 - [x] Hidden text never matches (a link target while links are hidden, hidden frontmatter).
@@ -292,5 +293,5 @@ Unchecked entries wait for the panel's key map.
 - [x] Count wording: `2 of 3` in the prompt, `2 OF 3` in the badge.
   - may be overruled: one spelling for both.
 - [x] The highlight stays until it is cleared by key.
-- [ ] Pending panel: Escape is that key.
+- [x] Escape in VIEW mode is that key, plus the palette row `Clear search highlight`.
   - may be overruled: drop it on the first cursor move.
