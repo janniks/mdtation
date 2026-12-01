@@ -1603,10 +1603,14 @@ export class TuiShell {
       append(this.file, { event: "quit", by: process.env.USER ?? "you" });
     }
     this.renderer.keyInput.off("keypress", this.onKey);
+    // destroy() waits for a frame in flight, and restores the terminal (mouse
+    // off, main screen) only after it emits "destroy"; exit once that is done.
+    // It may not drain the process on its own, so the shell owns the exit,
+    // with a timer in case a frame never ends.
+    const exit = () => process.exit(0);
+    this.renderer.once("destroy", () => setImmediate(exit));
+    setTimeout(exit, 500);
     this.renderer.destroy();
-    // OpenTUI's destroy() may not drain the process on its own, so the shell
-    // owns a hard exit once the user quits (q / Ctrl-c).
-    process.exit(0);
   }
 }
 
