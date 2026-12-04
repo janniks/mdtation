@@ -1,5 +1,11 @@
 # mdtation
 
+## 0.2.5
+
+### Patch Changes
+
+- f341f00: `mdtation --version` prints the installed version instead of "No version specified".
+
 ## 0.2.4
 
 ### Patch Changes
