@@ -1,5 +1,18 @@
 # mdtation
 
+## 0.2.4
+
+### Patch Changes
+
+- b20b8b3: Counts reach `G` and `g`: `42G` and `42gg` go to line 42, as in vim and `less`. Escape, `d` and `q` after a count only cancel it. A count before `ctrl+d`, `ctrl+u`, `ctrl+e`, `ctrl+y` is a number of rows, and before `[`, `]`, `{`, `}` a number of comments. `3n` and `3N` step three matches.
+- 6bf0c12: Your own new comments, replies and edits glow like an agent's do, and the new-comment notice fades in and out instead of popping.
+- eecbb35: Outline popup on `o`: every heading in file order, fuzzy filter as you type, live preview, enter to jump, escape to go back. The heading lands on the row the cursor was on and the page is not refilled; `View > Section jump` can put it at the top of the window instead.
+- 141cc6b: Quitting no longer leaves mouse tracking on, so mouse moves stop printing into the shell after `q` on macOS.
+- 68b105b: Highlight line lights only the caret's screen row by default; `View > Highlight line` switches to the whole source line or off.
+- bed9fde: `View > Scroll behavior` picks what a step (`j`, `k`, arrows, wheel) does: `cursor` moves the cursor, `page` scrolls the page while the cursor keeps its screen row. `ctrl+e` and `ctrl+y` do the other one.
+- 3bbd67e: Changed: `/` now finds in the file, as in less and vim, and the command palette moved to `:`; `:42` still goes to line 42. Every match is highlighted; lowercase ignores case, a capital makes it exact. `n` and `N` step to the next and previous match and wrap at the ends; Escape puts the highlight away. The find prompt sits on the status row and searches as you type, with a count; Escape goes back to where you were.
+- b15dcdf: No more empty band at the bottom of the screen after a resize, a reload or a view toggle: the page refills while text is off screen. `print` shows the whole file, and page keys step by screen rows.
+
 ## 0.2.3
 
 ### Patch Changes
