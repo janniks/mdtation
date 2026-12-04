@@ -6,11 +6,13 @@ import { parseDocument, type Document } from "./core/document.ts";
 import { render as renderFrame } from "./core/renderer.ts";
 import { createViewport, DEFAULT_WIDTH } from "./core/viewport.ts";
 import { VERBS, me, run, watching, type Verb } from "./verbs.ts";
+import { version } from "../package.json";
 
 runMain(
   defineCommand({
     meta: {
       name: "mdtation",
+      version,
       description: "Desktop-style terminal markdown viewer with clipboard comments.",
     },
     args: {
