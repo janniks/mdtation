@@ -28,23 +28,24 @@ export function Card({ sans, logo, shot }: { sans: string; logo: string; shot: s
       />
       <div
         style={{
+          position: "absolute",
+          left: 56,
+          top: 44,
           display: "flex",
           alignItems: "center",
-          gap: 12,
-          flexShrink: 0,
-          marginTop: 40,
-          fontSize: 26,
+          gap: 14,
+          fontSize: 32,
           fontWeight: 600,
           letterSpacing: "-0.02em",
         }}
       >
-        <img src={logo} width={34} height={34} alt="" />
+        <img src={logo} width={44} height={44} alt="" />
         mdtation
       </div>
       <div
         style={{
           flexShrink: 0,
-          marginTop: 22,
+          marginTop: 118,
           fontSize: 62,
           fontWeight: 600,
           letterSpacing: "-0.035em",
@@ -55,21 +56,9 @@ export function Card({ sans, logo, shot }: { sans: string; logo: string; shot: s
       </div>
       <div
         style={{
-          flexShrink: 0,
-          marginTop: 12,
-          fontSize: 22,
-          color: "#6b675e",
-          letterSpacing: "-0.01em",
-        }}
-      >
-        Read agent-written markdown in your terminal, annotate inline, and ship the notes straight
-        back.
-      </div>
-      <div
-        style={{
           display: "flex",
           flexShrink: 0,
-          marginTop: 48,
+          marginTop: 65,
           borderRadius: 18,
           overflow: "hidden",
           boxShadow:
