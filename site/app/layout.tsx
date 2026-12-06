@@ -5,16 +5,34 @@ import type { Metadata } from "next";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Agentation } from "agentation";
 
+const description =
+  "Read agent-written markdown in your terminal, annotate inline, and ship the notes straight back.";
+// a real .png path (app/og.png/route.tsx), so static hosts send image/png and crawlers accept it
+const image = {
+  url: "/og.png",
+  width: 1200,
+  height: 630,
+  alt: "mdtation: Comment on the plan, not the chat",
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL("https://mdtation.dev"),
-  title: "mdtation, a better agentic feedback flow",
-  description:
-    "Terminal markdown viewer for agent workflows. Read the plan full screen, comment on the exact line, paste a reference your agent understands.",
+  title: "mdtation, comment on the plan, not the chat",
+  description,
   openGraph: {
-    title: "mdtation",
-    description: "A better agentic feedback flow. Read, comment, paste into your agent.",
+    type: "website",
+    url: "/",
+    siteName: "mdtation",
+    title: "Comment on the plan, not the chat",
+    description,
+    images: [image],
   },
-  twitter: { card: "summary_large_image" },
+  twitter: {
+    card: "summary_large_image",
+    title: "Comment on the plan, not the chat",
+    description,
+    images: [image],
+  },
 };
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
