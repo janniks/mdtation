@@ -1,7 +1,7 @@
 # Tabs
 
 Spec: `.github/specs/tabs-DRAFT.md`.
-The spec is a draft: build nothing before the owner has answered its open questions.
+The owner approved the spec on 2026-12-09 with every recommended answer.
 This plan is written for the recommended answers; an answer that differs changes the slice it names.
 Rename to `tabs-RUNNING.md` when the build starts, and back when it is done.
 

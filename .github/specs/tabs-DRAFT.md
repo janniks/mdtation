@@ -1,7 +1,7 @@
 # Tabs
 
-Status: DRAFT, concept for the owner to review; nothing is built.
-Plan: `.github/plans/tabs.md`.
+Status: approved by the owner on 2026-12-09, every open question at its recommended answer; being built.
+Plan: `.github/plans/tabs-RUNNING.md`.
 Source: owner, 2026-12-09: view several files at once as tabs, keys to jump between them, a quick-open in the style of VS Code and Sublime Text with fuzzy matching over the open tabs and the files of the same directory as two groups, several files on the command line, and tabs added from a file browser.
 Lifts "Multiple files / workspace view (single file v1)" from `mdtation.md`.
 
@@ -300,38 +300,43 @@ export function rows(query: string, tabs: readonly Row[], files: readonly string
 - One copy or one agent send across all tabs.
 - Anything in `web/`.
 
+## Decided
+
+- 2026-12-09, owner: all 11 open questions take the recommended answer; "build it, I'll request changes after".
+- So: `t`/`T` with `gt`/`gT` by taking the `g` back; the opener on `O`; `x` closes and `q` quits all; the strip from the second tab; one `•` mark; one file per verb, `print` takes several; no argument opens the opener; exact `:` aliases win; one search query; no numbers in the strip; `C` copies the front tab.
+
 ## Open questions
 
-Each has the recommended answer; the plan is written for those answers.
+Each had a recommended answer; the owner took all of them (see Decided).
 
-1. Next and previous tab on `t` and `T`, with `gt` and `gT` working by taking the `g` back?
+- [x] 1. Next and previous tab on `t` and `T`, with `gt` and `gT` working by taking the `g` back?
    - Recommended: yes.
    - Other: only `gt` (needs `g` to wait, Top gets slow), or Tab and shift+Tab.
-2. The opener on `O`?
+- [x] 2. The opener on `O`?
    - Recommended: yes, next to `o` for the outline.
    - Other: `p`, or only `:e`.
-3. `x` closes a tab and `q` always quits everything?
+- [x] 3. `x` closes a tab and `q` always quits everything?
    - Recommended: yes; `x` on the last tab does nothing.
    - Other: `q` closes the tab and quits on the last one, as vim's `:q` does.
-4. The strip as its own row, from the second tab on?
+- [x] 4. The strip as its own row, from the second tab on?
    - Recommended: yes; one file keeps today's screen, and the row arrives only when the page is replaced.
    - Other: tabs inside the menu bar (no row lost, but 35 cells at 80 columns and gone with `m`), or a strip that is always there.
-5. The state mark: one `•` in the tab's padding, green for news, yellow for unsaved?
+- [x] 5. The state mark: one `•` in the tab's padding, green for news, yellow for unsaved?
    - Recommended: yes; it never moves a tab, and it is a mark, not a separator.
    - Other: a count as on the web (shifts every tab to its right), or colour alone.
-6. Verbs with several files: refuse?
+- [x] 6. Verbs with several files: refuse?
    - Recommended: yes, one file per verb; only `print` takes several.
    - Other: `list`, `read` and `status` over all, each under a file heading.
-7. `mdtation` with no argument opens the opener on the current directory?
+- [x] 7. `mdtation` with no argument opens the opener on the current directory?
    - Recommended: yes, as Glow does; a directory argument does the same.
    - Other: keep the usage error.
-8. Exact palette aliases win: `:n`, `:p`, `:e`, `:d`, `:b`, `:ls`, `:bn`, `:bp`, `:bd`?
+- [x] 8. Exact palette aliases win: `:n`, `:p`, `:e`, `:d`, `:b`, `:ls`, `:bn`, `:bp`, `:bd`?
    - Recommended: yes; `:n` Enter stops being `New comment` (`c`), `:e` Enter `Edit comment` (`e`), `:d` Enter `Disable color` (still a row, one more letter).
    - Other: no aliases, the commands are found by their titles.
-9. One search query for all tabs, the highlight per tab?
+- [x] 9. One search query for all tabs, the highlight per tab?
    - Recommended: yes, as vim and `less`.
-10. No numbers in the strip; the opener shows each tab's number?
+- [x] 10. No numbers in the strip; the opener shows each tab's number?
     - Recommended: yes, the strip stays names only.
     - Other: ` 1 tour.md  2 README.md `, two more cells a tab.
-11. Copy all (`C`) is the front tab only?
+- [x] 11. Copy all (`C`) is the front tab only?
     - Recommended: yes for now; a copy across tabs is one more command later.
