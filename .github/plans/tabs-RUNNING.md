@@ -65,10 +65,11 @@ Two commits: the move, then the feature.
   - Both events logs hold one `open` and one `quit`.
   - A comment added by `mdtation <first> add` while the second is in front lands in the first tab: `t`, then `]` reaches it.
 - Acceptance
-  - [ ] Commit 1 passes the suite with no test edited.
-  - [ ] All tests above pass.
-  - [ ] One file: every existing frame test is unchanged.
-  - [ ] Start-up with 50 copies of `sentences.md` measured and written in the log.
+  - [x] Commit 1 passes the suite with no test edited.
+  - [x] All tests above pass.
+    - The agent-comment test went to `test/tabs.test.ts`, through a new `cli:` step in `test/real.ts`.
+  - [x] One file: every existing frame test is unchanged.
+  - [x] Start-up with 50 copies of `sentences.md` measured and written in the log.
 - Changeset: "Several files open as tabs: `mdtation a.md b.md`. `t` and `T` switch, `3t` goes to the third, `x` closes one."
 
 ## Slice 2: the strip
@@ -160,3 +161,7 @@ Two commits: the move, then the feature.
 - Any change in `web/`.
 
 ## Log
+
+| slice | commits | result |
+|---|---|---|
+| 1 | `8ae6208` refactor(tui): what belongs to the file lives in a Tab; feat(tui): several files open as tabs | 405 of 405 tests; start-up at 80x24, median of 5: 1 file 167 ms, 50 copies of `sentences.md` 193 ms |

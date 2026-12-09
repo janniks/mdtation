@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, describe, test } from "node:test";
 import { QUIET } from "../src/core/watch.ts";
-import { run, watching } from "../src/verbs.ts";
+import { run, split, watching } from "../src/verbs.ts";
 import { append } from "../src/core/store.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "mdt-verbs-"));
@@ -101,5 +101,31 @@ describe("verbs", () => {
     stop();
     assert.match(got.join(""), /from a human/);
     assert.doesNotMatch(got.join(""), /looks wrong/);
+  });
+});
+
+describe("split", () => {
+  test("files come first, the first verb ends them", () => {
+    assert.deepEqual(split(["a.md"]), { files: ["a.md"], rest: [] });
+    assert.deepEqual(split(["a.md", "b.md", "c.md"]), {
+      files: ["a.md", "b.md", "c.md"],
+      rest: [],
+    });
+    assert.deepEqual(split(["a.md", "list"]), { files: ["a.md"], verb: "list", rest: [] });
+    assert.deepEqual(split(["a.md", "b.md", "list"]), {
+      files: ["a.md", "b.md"],
+      verb: "list",
+      rest: [],
+    });
+    assert.deepEqual(split(["a.md", "add", "text", "here"]), {
+      files: ["a.md"],
+      verb: "add",
+      rest: ["text", "here"],
+    });
+  });
+
+  test("a file named like a verb, and skill", () => {
+    assert.deepEqual(split(["list", "./list"]), { files: ["list", "./list"], rest: [] });
+    assert.deepEqual(split(["skill"]), { files: ["skill"], rest: [] });
   });
 });

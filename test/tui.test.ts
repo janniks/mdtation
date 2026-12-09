@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
@@ -602,5 +602,32 @@ test(
     assert.match(raw.slice(wraps.at(-2), raw.indexOf("lit", wraps.at(-2))), slab);
     // After the last `N` a plain Escape clears them: the repaint after `G` and `g` writes none.
     assert.doesNotMatch(raw.slice(wraps.at(-1)), slab);
+  },
+);
+
+test(
+  "two files: a comment goes to the front tab's file; each logs open and quit",
+  { skip: !usable },
+  () => {
+    const dir = mkdtempSync(join(tmpdir(), "mdt-tui-"));
+    const [a, b] = [join(dir, "a.md"), join(dir, "b.md")];
+    writeFileSync(a, "Alpha one\nAlpha two\n");
+    writeFileSync(b, "Beta one\nBeta two\n");
+    const { home } = tui(`${a} ${b}`, [
+      [1500, "t"],
+      [400, "c"],
+      [300, "on beta\\r"],
+      [800, "q"],
+    ]);
+    assert.deepEqual(saved(home, b), [["on beta", 0]]);
+    assert.equal(existsSync(join(home, "comments", basename(path(a)))), false);
+    for (const f of [a, b]) {
+      const events = readFileSync(join(home, "comments", basename(log(f))), "utf-8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l).event)
+        .filter((e) => e !== "comment");
+      assert.deepEqual(events, ["open", "quit"]);
+    }
   },
 );

@@ -42,6 +42,15 @@ export const VERBS = [
 ] as const;
 export type Verb = (typeof VERBS)[number];
 
+/** `<file>... [verb [args]]`: the first word is always a file, the first later word that names a verb
+ * ends the files. A file named like a verb is written `./list`. */
+export function split(words: readonly string[]): { files: string[]; verb?: Verb; rest: string[] } {
+  const at = words.findIndex((w, i) => i > 0 && VERBS.includes(w as Verb));
+  return at < 0
+    ? { files: [...words], rest: [] }
+    : { files: words.slice(0, at), verb: words[at] as Verb, rest: words.slice(at + 1) };
+}
+
 export interface Args {
   readonly json?: boolean;
   /** watch: exit after this event. */

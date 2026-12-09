@@ -1,8 +1,9 @@
 /**
  * The real TUI in a real pseudo-terminal (`script`, Linux), for tests and for looking at a case by hand.
  * Steps run in order, each once the screen has settled: `keys:<text>` types, `size:<cols>x<rows>`
- * resizes the terminal (SIGWINCH), `write:<path>` rewrites the open file from another one.
- * By hand: bun test/real.ts <file> <cols> <rows> [step...]
+ * resizes the terminal (SIGWINCH), `write:<path>` rewrites the first open file from another one,
+ * `cli:<json array>` runs `mdtation <first file> ...array` beside it (an agent's verb).
+ * Several files open as tabs, in order. By hand: bun test/real.ts <file[,file...]> <cols> <rows> [step...]
  */
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
@@ -12,29 +13,35 @@ import { screen } from "./screen.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The final screen (one string per row) after `steps`, on a copy of `src`. */
+/** The final screen (one string per row) after `steps`, on a copy of `src` (or of each, as tabs). */
 export async function real(
-  src: string,
+  src: string | readonly string[],
   cols: number,
   rows: number,
   steps: readonly string[],
 ): Promise<string[]> {
   const home = mkdtempSync(join(tmpdir(), "mdt-real-"));
-  const file = join(home, basename(src));
-  copyFileSync(src, file);
+  const files = [src].flat().map((s) => {
+    const to = join(home, basename(s));
+    copyFileSync(s, to);
+    return to;
+  });
+  const file = files[0]!;
   const tty = join(home, "tty");
+  const env = {
+    ...process.env,
+    MDTATION_HOME: home,
+    XDG_CONFIG_HOME: join(home, "cfg"),
+    TERM: "xterm-256color",
+  };
   const child = spawn(
     "script",
-    ["-qec", `stty rows ${rows} cols ${cols}; tty > ${tty}; bun src/bin.ts ${file}`, "/dev/null"],
-    {
-      env: {
-        ...process.env,
-        MDTATION_HOME: home,
-        XDG_CONFIG_HOME: join(home, "cfg"),
-        TERM: "xterm-256color",
-      },
-      stdio: ["pipe", "pipe", "ignore"],
-    },
+    [
+      "-qec",
+      `stty rows ${rows} cols ${cols}; tty > ${tty}; bun src/bin.ts ${files.join(" ")}`,
+      "/dev/null",
+    ],
+    { env, stdio: ["pipe", "pipe", "ignore"] },
   );
   let raw = "";
   child.stdout.on("data", (d) => (raw += d));
@@ -71,6 +78,8 @@ export async function real(
       ]);
     } else if (s.startsWith("write:")) {
       copyFileSync(arg, file);
+    } else if (s.startsWith("cli:")) {
+      execFileSync("bun", ["src/bin.ts", file, ...JSON.parse(arg)], { env, stdio: "ignore" });
     } else {
       child.stdin.write(arg);
     }
@@ -88,6 +97,6 @@ export async function real(
 
 if (import.meta.main) {
   const [src, cols, rows, ...steps] = process.argv.slice(2);
-  const out = await real(src!, Number(cols), Number(rows), steps);
+  const out = await real(src!.split(","), Number(cols), Number(rows), steps);
   console.log(out.map((l) => `|${l}`).join("\n"));
 }

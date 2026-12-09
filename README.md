@@ -71,6 +71,8 @@ MDTATION_THEME=light mdtation plans/auth.md
 | `/` | find in the file |
 | `n` `N` | next, previous match (`Esc` clears the highlight) |
 | `:` | command palette (`:42` goes to line 42) |
+| `t` `T` | next, previous tab (`3t` the third) |
+| `x` | close the tab |
 | `m` | hide or show the menu bar |
 | `?` | help |
 | `q` | quit (`^s` saves checkbox and frontmatter edits first) |
@@ -80,6 +82,7 @@ Everything a TUI should have: menu bar, command palette, settings, all mouse rea
 ## CLI
 
 ```sh
+mdtation plan.md notes.md             # open both, each a tab; a verb takes one file
 mdtation plan.md watch                # block; print each comment as it lands (--json for one object per line)
 mdtation plan.md watch --until quit   # ...and return when the viewer closes
 mdtation plan.md list                 # print live comments as markdown (--since last for the new ones)

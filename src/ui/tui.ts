@@ -103,14 +103,21 @@ const NOTICE = 4000;
 /** Window for a double click, macOS's default. */
 const DOUBLE = 500;
 
+/** A file to open: its path, its parsed text and its comments. */
+export interface Page {
+  readonly file: string;
+  readonly doc: Document;
+  readonly store: CommentStore;
+}
+
 export class TuiShell {
   readonly renderer: CliRenderer;
   /** The open files, in strip order. */
   private tabs: Tab[];
   /** The front one, always set. */
   private tab: Tab;
-  /** When quit was last refused on a dirty file; a second quit within `AGAIN` ms exits anyway. */
-  private guard = 0;
+  /** The command last refused on unsaved edits (`quit`, `close`) and when; the same one within `AGAIN` ms goes through. */
+  private guard = { id: "", at: 0 };
   /** Chord of the key being dispatched (for the status hint). */
   private chord = "";
   private count: number | null = null;
@@ -141,11 +148,11 @@ export class TuiShell {
   /** Index of the open menu, or null. */
   private cur = -1;
 
-  constructor(renderer: CliRenderer, doc: Document, file = "", store = new CommentStore()) {
+  constructor(renderer: CliRenderer, pages: readonly Page[]) {
     this.renderer = renderer;
     renderer.setBackgroundColor(THEME.page);
-    this.tab = make(file, doc, store);
-    this.tabs = [this.tab];
+    this.tabs = pages.map((p) => make(p.file, p.doc, p.store));
+    this.tab = this.tabs[0]!;
     const cfg = loadConfig(process.cwd()).view;
     this.on = {
       viewColor: cfg.color,
@@ -175,17 +182,13 @@ export class TuiShell {
       }
     }
     this.prefs = { ...this.prefs, ...saved.values } as Values;
-    if (this.tab.store.sweep(TTL[this.prefs.purge] ?? Infinity)) {
-      this.persist();
-    }
     for (const k of Object.keys(this.pick) as Cycle[]) {
       this.pick[k] = (saved.picks[k] ?? this.pick[k]) % CYCLES[k].length;
     }
-    this.tab.view = clampViewport(this.fit(), doc.lines.length);
-    this.follow(this.tab);
-    if (file) {
-      append(file, { event: "open", by: process.env.USER ?? "you" });
+    for (const t of this.tabs) {
+      this.start(t);
     }
+    this.tab.view = clampViewport(this.fit(), this.tab.doc.lines.length);
     this.bar = new MenuBar(renderer, this.spec, {
       hover: (i) => this.cur >= 0 && this.cur !== i && this.menuOpen(i),
       toggle: (i) => this.outside() || (this.cur === i ? this.close() : this.menuOpen(i)),
@@ -279,6 +282,64 @@ export class TuiShell {
 
   get dirty(): boolean {
     return this.tab.dirty;
+  }
+
+  /** Sweep, watch and log `open` for a tab that just opened. */
+  private start(tab: Tab): void {
+    if (tab.file && tab.store.sweep(TTL[this.prefs.purge] ?? Infinity)) {
+      this.safe(save(tab.file, tab.store));
+    }
+    this.follow(tab);
+    if (tab.file) {
+      append(tab.file, { event: "open", by: process.env.USER ?? "you" });
+    }
+  }
+
+  /** Bring `tab` to the front: it keeps its place, and what changed while it was away glows now. */
+  private show(tab: Tab): void {
+    this.tab = tab;
+    tab.news = false;
+    tab.used = Math.max(...this.tabs.map((t) => t.used)) + 1;
+    tab.view = clampViewport(this.fit(), tab.doc.lines.length);
+    tab.tap.at = 0;
+    if (tab.glow) {
+      tab.glow = { ...tab.glow, at: Date.now() };
+    }
+    this.draw(undefined, true);
+  }
+
+  /** Close `tab`: stop its watchers and log `quit`; the most recently used one comes to the front. */
+  private shut(tab: Tab): void {
+    for (const stop of tab.stops) stop();
+    if (tab.file) {
+      append(tab.file, { event: "quit", by: process.env.USER ?? "you" });
+    }
+    this.tabs = this.tabs.filter((t) => t !== tab);
+    if (tab === this.tab) {
+      this.show(this.tabs.reduce((a, b) => (b.used > a.used ? b : a)));
+    }
+  }
+
+  /** `t` and `T`: the next or previous tab, round. A count on `t` is a place, on `T` a number of steps. */
+  private flip(dir: 1 | -1, n: number | null): void {
+    const all = this.tabs.length;
+    if (all === 1) {
+      this.draw("ONE TAB");
+      return;
+    }
+    if (dir === 1 && n !== null && (n < 1 || n > all)) {
+      this.draw(`NO TAB ${n}`);
+      return;
+    }
+    const at = this.tabs.indexOf(this.tab) + dir * (n ?? 1);
+    this.show(this.tabs[dir === 1 && n !== null ? n - 1 : ((at % all) + all) % all]!);
+  }
+
+  /** True when `id` was refused on unsaved edits within `AGAIN` ms, so it goes through now; else it is refused. */
+  private twice(id: string): boolean {
+    const ok = this.guard.id === id && Date.now() - this.guard.at <= AGAIN;
+    this.guard = { id: ok ? "" : id, at: Date.now() };
+    return ok;
   }
 
   /** The window's top row, as a caret. */
@@ -618,6 +679,7 @@ export class TuiShell {
     }
     this.shine(ids, tab);
     if (tab !== this.tab) {
+      tab.news ||= diff.length > 0;
       return;
     }
     if (diff.length === 0) {
@@ -643,8 +705,15 @@ export class TuiShell {
     try {
       text = await readFile(tab.file, "utf-8");
     } catch {
+      // The tab keeps its text and comments; a save writes the file back.
+      if (!tab.gone) {
+        tab.gone = true;
+        tab.news = !front;
+        this.draw(front ? "FILE DELETED" : undefined);
+      }
       return;
     }
+    tab.gone = false;
     // An empty read is a writer caught between truncate and write; its next event brings the text.
     if (text === tab.doc.text || !text) {
       tab.stale = false;
@@ -676,6 +745,7 @@ export class TuiShell {
       tab.find = { query: tab.find.query };
     }
     tab.view = { ...this.fit(tab), cursor: line };
+    tab.news = !front;
     if (front) {
       this.draw("RELOADED", true);
     }
@@ -1483,15 +1553,32 @@ export class TuiShell {
         this.tab.view = this.fit();
         this.draw(undefined, true);
         return;
-      case "quit":
-        if (this.tab.dirty && Date.now() - this.guard > AGAIN) {
-          this.guard = Date.now();
+      case "quit": {
+        const n = this.tabs.filter((t) => t.dirty).length;
+        if (n && !this.twice(id)) {
+          const where = n === 1 && this.tab.dirty ? "" : ` in ${n} ${n === 1 ? "tab" : "tabs"}`;
           this.draw(
-            `Press ${hint(this.chord) || "^c"} again to exit with unsaved changes  ^s to save`,
+            `Press ${hint(this.chord) || "^c"} again to exit with unsaved changes${where}  ^s to save`,
           );
           return;
         }
         break;
+      }
+      case "nextTab":
+      case "prevTab":
+        this.flip(id === "nextTab" ? 1 : -1, n);
+        return;
+      case "close":
+        if (this.tabs.length === 1) {
+          this.draw("LAST TAB  q to quit");
+          return;
+        }
+        if (this.tab.dirty && !this.twice(id)) {
+          this.draw(`UNSAVED  ${hint(this.chord) || "x"} again to close`);
+          return;
+        }
+        this.shut(this.tab);
+        return;
       case "nextComment":
       case "prevComment":
       case "nextAgent":
@@ -1606,8 +1693,8 @@ export class TuiShell {
       e.preventDefault();
       return;
     }
-    if (id !== "quit") {
-      this.guard = 0;
+    if (id !== this.guard.id) {
+      this.guard = { id: "", at: 0 };
     }
     if (id) {
       e.preventDefault(); // keep the opening key out of an overlay's input
@@ -1628,9 +1715,11 @@ export class TuiShell {
   }
 
   dispose(): void {
-    for (const stop of this.tab.stops) stop();
-    if (this.tab.file) {
-      append(this.tab.file, { event: "quit", by: process.env.USER ?? "you" });
+    for (const t of this.tabs) {
+      for (const stop of t.stops) stop();
+      if (t.file) {
+        append(t.file, { event: "quit", by: process.env.USER ?? "you" });
+      }
     }
     this.renderer.keyInput.off("keypress", this.onKey);
     // destroy() waits for a frame in flight, and restores the terminal (mouse
@@ -1644,13 +1733,11 @@ export class TuiShell {
   }
 }
 
-/** Mount the fullscreen TUI for `doc`. `file` is shown in the menu bar. The shell runs until the user quits. */
-export async function runTui(doc: Document, file = ""): Promise<TuiShell> {
-  const store = file ? await load(file) : new CommentStore();
+/** Mount the fullscreen TUI with a tab per page, the first in front. The shell runs until the user quits. */
+export async function runTui(pages: readonly { file: string; doc: Document }[]): Promise<TuiShell> {
+  const stores = await Promise.all(pages.map((p) => (p.file ? load(p.file) : new CommentStore())));
   return new TuiShell(
     await createCliRenderer({ useMouse: true, exitOnCtrlC: false }),
-    doc,
-    file,
-    store,
+    pages.map((p, i) => ({ ...p, store: stores[i]! })),
   );
 }
