@@ -1,4 +1,5 @@
 import { defineCommand, runMain } from "citty";
+import { existsSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { SKILL } from "./core/skill.ts";
@@ -47,6 +48,11 @@ runMain(
         process.stdout.write(SKILL);
         return;
       }
+      // A later word with no `.` or `/` that names nothing on disk is a mistyped verb, not a file.
+      const typo = files.slice(1).find((w) => !/[./]/.test(w) && !existsSync(w));
+      if (typo) {
+        die(`unknown verb ${typo}; try ${VERBS.join(", ")}`);
+      }
       if (verb && verb !== "print" && files.length > 1) {
         die(`${verb} takes one file`);
       }
@@ -67,7 +73,9 @@ runMain(
       }
       // Every file is read before the screen is taken; the same file twice (a symlink too) is one tab.
       // A folder is no tab: the opener starts open on it; with no file at all, on this folder.
-      const found = await Promise.all(files.map(read));
+      // One at a time, so the first that cannot be read is the one named.
+      const found: Awaited<ReturnType<typeof read>>[] = [];
+      for (const f of files) found.push(await read(f));
       const dir =
         found.find((x) => x.text === undefined)?.file ?? (files.length ? undefined : process.cwd());
       const pages = found.flatMap((x, i) =>

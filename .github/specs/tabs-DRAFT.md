@@ -390,8 +390,10 @@ Picked while building, for the owner to confirm or change.
   - Other: tabs filtered by the part after the last `/`.
 - [ ] A word after the files that is no verb is a file: `mdtation a.md lsit` says `cannot read …/lsit` (exit 1) where it said `unknown verb lsit` (exit 2).
   - Why: the grammar in CLI; a typo still names the word.
+  - Changed after review (2026-12-09): a later word with no `.` or `/` that names nothing on disk is `unknown verb lsit; try …` (exit 2) again; files are read in order, so the first unreadable one is named.
 - [ ] The opener knows a file is open by its path; the command line also by `realpath`.
   - Other: `realpath` in the opener too, one more read per row.
+  - Changed after review (2026-12-09): opening a file compares real paths too, so a link and its file are one tab; the rows still compare paths.
 - [ ] `~/` in the opener's query is the home folder, and the Files heading shows the home as `~`.
 - [ ] With a menu open, `t`, `T` and `x` act as other plain keys do there (the menu stays open).
 - [ ] A click on a count at an end of the strip opens the opener.
