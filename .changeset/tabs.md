@@ -13,3 +13,9 @@ A strip of tab names under the menu bar; a dot marks a tab that changed in the b
 A `+` after the last tab opens the opener on click.
 
 The opener finds markdown files in subfolders too, matching on the path (`spsea` finds `specs/search.md`); in a git repo it follows `.gitignore`.
+
+Each tab keeps its own place, search hit, unsaved edits and new-comment notice; closing one with unsaved edits asks twice (`x`, or `:d`), and quitting says how many tabs have them.
+
+A file and a link to it are one tab. A click outside a popup closes it as escape does.
+
+A mistyped verb after the files (`mdtation a.md lsit`) is named as such, and the first file that cannot be read is the one reported.
