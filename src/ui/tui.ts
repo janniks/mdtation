@@ -355,11 +355,13 @@ export class TuiShell {
   }
 
   /** Open `file` as a new tab at the end and bring it to the front; an open one only comes forward.
-   * A page without a file (started on a folder) gives its place to the first file opened. */
+   * A page without a file (started on a folder) gives its place to the first file opened. The
+   * reads take a moment: the same file may have opened meanwhile, or a popup may be up, which
+   * the new tab then waits behind, marked. */
   private async add(file: string): Promise<void> {
-    const open = this.tabs.find((t) => t.file === file);
-    if (open) {
-      this.show(open);
+    const find = () => this.tabs.find((t) => t.file === file);
+    if (find()) {
+      this.show(find()!);
       return;
     }
     let text: string;
@@ -369,9 +371,18 @@ export class TuiShell {
       this.draw(`CANNOT READ ${basename(file)}`);
       return;
     }
-    const t = make(file, parseDocument(text), await load(file));
-    this.tabs = [...this.tabs.filter((x) => x.file), t];
-    this.start(t);
+    const store = await load(file);
+    const open = find();
+    const t = open ?? make(file, parseDocument(text), store);
+    if (!open) {
+      this.tabs = [...this.tabs.filter((x) => x.file), t];
+      this.start(t);
+    }
+    if (this.overlay) {
+      t.news = t !== this.tab;
+      this.tabbed();
+      return;
+    }
     this.show(t);
   }
 
@@ -753,12 +764,13 @@ export class TuiShell {
 
   /** Write the store once; with `what` and ids, log each change for anyone watching. */
   private persist(what?: Change["what"], ...ids: string[]): void {
-    if (this.tab.file) {
+    const { file, store } = this.tab;
+    if (file) {
       // Events follow the write, so a watcher never wakes for a comment that is not on disk yet.
       this.safe(
-        save(this.tab.file, this.tab.store).then(() => {
+        save(file, store).then(() => {
           for (const id of what ? ids : []) {
-            append(this.tab.file, { event: "comment", by: process.env.USER ?? "you", id, what });
+            append(file, { event: "comment", by: process.env.USER ?? "you", id, what });
           }
         }),
       );
@@ -838,11 +850,11 @@ export class TuiShell {
     if (!tab.file) {
       return;
     }
-    const front = tab === this.tab;
     let text: string;
     try {
       text = await readFile(tab.file, "utf-8");
     } catch {
+      const front = tab === this.tab;
       // The tab keeps its text and comments; a save writes the file back.
       if (!tab.gone) {
         tab.gone = true;
@@ -855,6 +867,8 @@ export class TuiShell {
       return;
     }
     tab.gone = false;
+    // Read after the wait: a key may have switched tabs meanwhile.
+    const front = tab === this.tab;
     // An empty read is a writer caught between truncate and write; its next event brings the text.
     if (text === tab.doc.text || !text) {
       tab.stale = false;
@@ -896,13 +910,18 @@ export class TuiShell {
   }
 
   private async save(): Promise<void> {
-    const text = this.tab.doc.text;
-    if (this.tab.file) {
-      await atomic(this.tab.file, text);
+    const tab = this.tab;
+    const text = tab.doc.text;
+    if (tab.file) {
+      await atomic(tab.file, text);
     }
     // An edit that landed during the write is still unsaved.
-    this.tab.dirty = this.tab.doc.text !== text;
-    this.draw("SAVED");
+    tab.dirty = tab.doc.text !== text;
+    if (tab === this.tab) {
+      this.draw("SAVED");
+      return;
+    }
+    this.tabbed();
   }
 
   /** The menu cyclers as settings rows with their current values. */
@@ -1694,7 +1713,8 @@ export class TuiShell {
         return;
       case "reload":
         this.tab.dirty = false;
-        this.safe(this.reloadDoc(this.tab).then(() => this.reloadStore(this.tab)));
+        const tab = this.tab;
+        this.safe(this.reloadDoc(tab).then(() => this.reloadStore(tab)));
         return;
       case "save":
         this.safe(this.save());

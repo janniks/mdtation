@@ -631,3 +631,22 @@ test(
     }
   },
 );
+
+test("a comment saved as the tab switches is logged to its own file", { skip: !usable }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "mdt-tui-"));
+  const [a, b] = [join(dir, "a.md"), join(dir, "b.md")];
+  writeFileSync(a, "Alpha one\nAlpha two\n");
+  writeFileSync(b, "Beta one\nBeta two\n");
+  const { home } = tui(`${a} ${b}`, [
+    [1500, "c"],
+    [300, "on alpha\rt"],
+    [800, "q"],
+  ]);
+  const kinds = (f: string) =>
+    readFileSync(join(home, "comments", basename(log(f))), "utf-8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l).event);
+  assert.deepEqual(kinds(a), ["open", "comment", "quit"]);
+  assert.deepEqual(kinds(b), ["open", "quit"]);
+});

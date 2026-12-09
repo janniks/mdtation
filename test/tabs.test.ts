@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { cut, names, rows as opened, span } from "../src/core/tabs.ts";
 import { usable } from "./pty.ts";
@@ -397,5 +397,54 @@ describe("gt and the : names", () => {
     assert.ok(rows.some((r) => r.includes("─ Open ─")));
     assert.deepEqual(box(rows).slice(0, 1), ["no"]);
     assert.ok(box(rows).includes("  notes.md"));
+  });
+});
+
+/** `a.md` with a task box on its first line, and `b.md`; both in a fresh folder. */
+function tasks(): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "mdt-race-"));
+  writeFileSync(join(dir, "a.md"), "- [ ] alpha task\n\nText A.\n");
+  writeFileSync(join(dir, "b.md"), "B text.\n");
+  return [join(dir, "a.md"), join(dir, "b.md")];
+}
+
+/** A click on the task box of `a.md`, with the strip showing. */
+const tick = "keys:\x1b[<0;6;4M\x1b[<0;6;4m";
+
+describe("a key that switches tabs while a read or write is under way", () => {
+  test(
+    "ctrl+s then t: the saved tab is clean, the other untouched",
+    { skip: !usable },
+    async () => {
+      const rows = await real(tasks(), 80, 24, [tick, "keys:\x13t"]);
+      assert.equal(rows[1], " a.md  b.md   +");
+      assert.ok(!rows[0]!.includes("unsaved"), rows[0]);
+    },
+  );
+
+  test(
+    "Reload then t: the back tab takes the text, the front one says nothing",
+    { skip: !usable },
+    async () => {
+      const [a, b] = tasks();
+      const next = join(dirname(a!), "next.md");
+      writeFileSync(next, "- [ ] alpha task\n\nText A, reworded.\n");
+      const rows = await real([a!, b!], 80, 24, [tick, `write:${next}`, "keys::Reload\rt"]);
+      assert.equal(rows[1], " a.md• b.md   +");
+      assert.ok(!rows[23]!.includes("RELOADED"), rows[23]);
+      const back = await real([a!, b!], 80, 24, [
+        tick,
+        `write:${next}`,
+        "keys::Reload\rt",
+        "keys:T",
+      ]);
+      assert.equal(back[5], "  Text A, reworded.");
+    },
+  );
+
+  test("a file opened twice in a row is one tab", { skip: !usable }, async () => {
+    const rows = await real(folder(), 80, 24, ["keys:O", "keys:no\rOno\r"], ["home/a.md"]);
+    assert.equal(rows[1], " a.md  notes.md   +");
+    assert.equal(rows[2], " notes.md");
   });
 });
