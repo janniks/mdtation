@@ -3,7 +3,7 @@
 Spec: `.github/specs/tabs-DRAFT.md`.
 The owner approved the spec on 2026-12-09 with every recommended answer.
 This plan is written for the recommended answers; an answer that differs changes the slice it names.
-Rename to `tabs-RUNNING.md` when the build starts, and back when it is done.
+Built on 2026-12-09 in four slices; the log is below.
 
 ## Before the first slice
 
@@ -170,4 +170,4 @@ Two commits: the move, then the feature.
 | 1 | `8ae6208` refactor(tui): what belongs to the file lives in a Tab; feat(tui): several files open as tabs | 405 of 405 tests; start-up at 80x24, median of 5: 1 file 167 ms, 50 copies of `sentences.md` 193 ms |
 | 2 | feat(tui): a strip of tab names under the menu bar | 415 of 415 tests |
 | 3 | feat(tui): O opens files, from the tabs and the folder | 426 of 426 tests |
-\n| 4 | feat(tui): gt, gT, 3gt and the : names for tabs | 434 of 434 tests |\n
+| 4 | feat(tui): gt, gT, 3gt and the : names for tabs | 434 of 434 tests |

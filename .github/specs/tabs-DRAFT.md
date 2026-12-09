@@ -1,7 +1,7 @@
 # Tabs
 
 Status: approved by the owner on 2026-12-09, every open question at its recommended answer; being built.
-Plan: `.github/plans/tabs-RUNNING.md`.
+Plan: `.github/plans/tabs.md`.
 Source: owner, 2026-12-09: view several files at once as tabs, keys to jump between them, a quick-open in the style of VS Code and Sublime Text with fuzzy matching over the open tabs and the files of the same directory as two groups, several files on the command line, and tabs added from a file browser.
 Lifts "Multiple files / workspace view (single file v1)" from `mdtation.md`.
 
@@ -363,3 +363,9 @@ Picked while building, for the owner to confirm or change.
 - [ ] With a menu open, `t`, `T` and `x` act as other plain keys do there (the menu stays open).
 - [ ] A click on a count at an end of the strip opens the opener.
 - [ ] `test/screen.ts` now skips intermediate bytes in a CSI (the cursor style `ESC [ 1 SP q`); before, it left `1 q` beside every popup with an input.
+- [ ] `:e name` and `:b name` open the opener with `name` typed, not the file straight away.
+  - Other: open the best match at once, as vim's `:b`.
+  - Why: one more Enter, and the list shows what the name matched.
+- [ ] `:b` with no name is the opener, not "the buffer by number".
+  - Why: `3t` already goes by number.
+- [ ] `3gt` takes the `g`'s count as the tab's place; `g` then `3t` is plain `3t` after a `g`, so the caret stays at the top.
