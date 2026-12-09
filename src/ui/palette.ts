@@ -15,7 +15,7 @@ import type { CliRenderer, KeyEvent, MouseEvent, TextChunk } from "@opentui/core
 import { COMMANDS } from "../core/commands.ts";
 import type { Command } from "../core/commands.ts";
 import { hint } from "../core/menu.ts";
-import { filter } from "../core/palette.ts";
+import { filter, layout, start } from "../core/palette.ts";
 import { cut } from "../core/renderer.ts";
 import { displayWidth } from "../core/unicode.ts";
 import { center } from "./overlay.ts";
@@ -157,21 +157,12 @@ export class Palette implements Overlay {
     this.draw();
   }
 
-  /** Screen rows in order: a heading's text (or the foot), or the index of a hit. */
   private lines(): (string | number)[] {
-    const foot = this.foot?.();
-    return [
-      ...this.hits.flatMap((c, i) =>
-        this.heads && c.group !== this.hits[i - 1]?.group ? [` ${c.group ?? ""}`, i] : [i],
-      ),
-      ...(foot ? [`  ${foot}`] : []),
-    ];
+    return layout(this.hits, this.heads, this.foot?.());
   }
 
-  /** The window's first screen row: the selected hit stays in view, and the last one brings the foot. */
   private top(lines: (string | number)[]): number {
-    const at = this.sel === this.hits.length - 1 ? lines.length - 1 : lines.indexOf(this.sel);
-    return Math.max(0, Math.min(at - this.max + 1, lines.length - this.max));
+    return start(lines, this.sel, this.max);
   }
 
   /** The hit on screen row `row`, if that row holds one. */

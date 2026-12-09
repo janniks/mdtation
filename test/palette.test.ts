@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 import { COMMANDS, type Command } from "../src/core/commands.ts";
-import { filter, jump, named, rows } from "../src/core/palette.ts";
+import { filter, jump, layout, named, rows, start } from "../src/core/palette.ts";
 
 const CAT = [
   { id: "quit", title: "Quit", category: "File", keys: ["q"] },
@@ -91,5 +91,31 @@ describe("aliases", () => {
     assert.equal(named("b  re ad")?.id, "open:re ad");
     assert.equal(named("e"), undefined);
     assert.equal(named("edit"), undefined);
+  });
+});
+
+/** A row of the opener's kind. */
+const hit = (id: string, group: string) => ({ id, title: id, category: "Open", keys: [], group });
+
+describe("a list with a foot", () => {
+  test("no hits: no rows, so the list says no matches", () => {
+    assert.deepEqual(layout([], true, "first 5000 files"), []);
+  });
+
+  test("the foot comes under the hits, headings where the group changes", () => {
+    assert.deepEqual(layout([hit("a", "Tabs"), hit("b", "Files")], true, "first 5000 files"), [
+      " Tabs",
+      0,
+      " Files",
+      1,
+      "  first 5000 files",
+    ]);
+  });
+
+  test("the last hit brings the foot, unless that would hide the hit", () => {
+    const lines = layout([hit("a", "Files"), hit("b", "Files")], true, "foot");
+    assert.equal(start(lines, 1, 3), 1);
+    assert.equal(start(lines, 1, 1), 2);
+    assert.equal(start(layout([hit("a", "Files")], false, "foot"), 0, 1), 0);
   });
 });

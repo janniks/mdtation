@@ -58,3 +58,26 @@ export function rows(commands: readonly Command[]): Row[] {
   }
   return out;
 }
+
+/** A list's screen rows in order: a heading's text where the group changes (with `heads`), a
+ * hit's index, and the `foot` under them; no hits, no foot, so the list can say it has none. */
+export function layout(
+  hits: readonly Command[],
+  heads: boolean,
+  foot?: string,
+): (string | number)[] {
+  return [
+    ...hits.flatMap((c, i) =>
+      heads && c.group !== hits[i - 1]?.group ? [` ${c.group ?? ""}`, i] : [i],
+    ),
+    ...(foot && hits.length ? [`  ${foot}`] : []),
+  ];
+}
+
+/** The first row of a window of `max` rows on `lines`: the selected hit stays in view, and the
+ * last hit brings the foot when both fit. */
+export function start(lines: readonly (string | number)[], sel: number, max: number): number {
+  const hits = lines.filter((x) => typeof x === "number").length;
+  const at = sel === hits - 1 && max > 1 ? lines.length - 1 : lines.indexOf(sel);
+  return Math.max(0, Math.min(at - max + 1, lines.length - max));
+}
