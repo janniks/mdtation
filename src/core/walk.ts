@@ -24,9 +24,11 @@ export async function deep(root: string, cap = 5000): Promise<Found> {
   return { files: order.slice(0, cap), full: files.length > cap };
 }
 
-/** Tracked and untracked files that are not ignored, or undefined outside a work tree. */
+/** Tracked and untracked files that are not ignored, or undefined outside a work tree. A repo's
+ * own config must run nothing: `core.fsmonitor` names a program git would start, so it is off. */
 function git(root: string): Promise<string[] | undefined> {
-  const args = ["ls-files", "-co", "--exclude-standard", "-z", "--", "*.md", "*.mdx", "*.markdown"];
+  const args = ["-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"];
+  args.push("--", "*.md", "*.mdx", "*.markdown");
   return new Promise((done) => {
     let out = "";
     const child = spawn("git", args, { cwd: root, stdio: ["ignore", "pipe", "ignore"] });

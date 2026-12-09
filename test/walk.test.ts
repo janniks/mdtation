@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -46,6 +46,18 @@ describe("the files under a folder", () => {
       full: false,
     });
     assert.deepEqual(await deep(join(dir, "sub")), { files: ["b.mdx"], full: false });
+  });
+
+  test("a repo's own config runs nothing (core.fsmonitor)", { skip: !has }, async () => {
+    const dir = tree(["a.md"]);
+    const mark = join(dir, "ran");
+    writeFileSync(join(dir, "hook.sh"), `#!/bin/sh\ntouch ${mark}\n`);
+    chmodSync(join(dir, "hook.sh"), 0o755);
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "a.md"], { cwd: dir });
+    execFileSync("git", ["config", "core.fsmonitor", join(dir, "hook.sh")], { cwd: dir });
+    assert.deepEqual((await deep(dir)).files, ["a.md"]);
+    assert.equal(existsSync(mark), false);
   });
 
   test("elsewhere, a walk that skips dot folders and node_modules", async () => {
