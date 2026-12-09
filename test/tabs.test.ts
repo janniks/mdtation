@@ -478,3 +478,12 @@ describe("a click on the strip starts the next tab fresh", () => {
     assert.match(rows[23]!, /^ Ln 2\/282/);
   });
 });
+
+describe(":d on unsaved edits", () => {
+  test("names x, and a second :d closes", { skip: !usable }, async () => {
+    const once = await real(tasks(), 80, 24, [tick, "keys::d\r"]);
+    assert.match(once[23]!, /UNSAVED {2}x again to close/);
+    const twice = await real(tasks(), 80, 24, [tick, "keys::d\r", "keys::d\r"]);
+    assert.ok(!twice.some((r) => r.includes("a.md")), twice.slice(0, 3).join("\n"));
+  });
+});

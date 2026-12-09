@@ -484,6 +484,14 @@ export class TuiShell {
   }
 
   /** True when `id` was refused on unsaved edits within `AGAIN` ms, so it goes through now; else it is refused. */
+  /** The key to name in "again": the one just pressed if it ran `id`, else `id`'s own (a palette
+   * row or a menu click ran it). */
+  private key(id: CommandId): string {
+    return hint(
+      matchKey(this.chord)?.id === id ? this.chord : COMMANDS.find((c) => c.id === id)?.keys[0],
+    );
+  }
+
   private twice(id: string): boolean {
     const ok = this.guard.id === id && Date.now() - this.guard.at <= AGAIN;
     this.guard = { id: ok ? "" : id, at: Date.now() };
@@ -1758,7 +1766,7 @@ export class TuiShell {
           const where =
             dirty === 1 && this.tab.dirty ? "" : ` in ${dirty} ${dirty === 1 ? "tab" : "tabs"}`;
           this.draw(
-            `Press ${hint(this.chord) || "^c"} again to exit with unsaved changes${where}  ^s to save`,
+            `Press ${this.key("quit")} again to exit with unsaved changes${where}  ^s to save`,
           );
           return;
         }
@@ -1777,7 +1785,7 @@ export class TuiShell {
           return;
         }
         if (this.tab.dirty && !this.twice(id)) {
-          this.draw(`UNSAVED  ${hint(this.chord) || "x"} again to close`);
+          this.draw(`UNSAVED  ${this.key("close")} again to close`);
           return;
         }
         this.shut(this.tab);
@@ -1896,7 +1904,8 @@ export class TuiShell {
       e.preventDefault();
       return;
     }
-    if (id !== this.guard.id) {
+    // Opening the palette keeps the refusal, so a second `:d` confirms as a second `x` does.
+    if (id !== this.guard.id && id !== "palette") {
       this.guard = { id: "", at: 0 };
     }
     if (id) {
