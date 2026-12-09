@@ -3,11 +3,11 @@
  * With one tab, row 0 is the menu bar, 1 the crumb, 23 the status bar; from two tabs on the strip is row 1.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
-import { cut, names, rows as opened, span } from "../src/core/tabs.ts";
+import { cut, names, rows as opened, span, tilde } from "../src/core/tabs.ts";
 import { usable } from "./pty.ts";
 import { real } from "./real.ts";
 
@@ -500,5 +500,28 @@ describe("a strip narrower than a tab", () => {
       assert.match(rows[1]!, /^ ‹1 {2}a-rather-long-file-n\S*…/, `${cols}: ${rows[1]}`);
       assert.match(rows[1]!, / \+$/);
     }
+  });
+});
+
+describe("tilde", () => {
+  test("only the home folder itself and what is under it", () => {
+    assert.equal(tilde("/home/me", "/home/me"), "~");
+    assert.equal(tilde("/home/me/docs", "/home/me"), "~/docs");
+    assert.equal(tilde("/home/me2/docs", "/home/me"), "/home/me2/docs");
+    assert.equal(tilde("/srv/home/me", "/home/me"), "/srv/home/me");
+  });
+});
+
+describe("a link and its file", () => {
+  test("are one tab", { skip: !usable }, async () => {
+    // The copy `real` makes keeps the link to the absolute path, so the target lives outside.
+    const target = join(folder(), "a.md");
+    const dir = join(mkdtempSync(join(tmpdir(), "mdt-link-")), "home");
+    mkdirSync(dir);
+    symlinkSync(target, join(dir, "link.md"));
+    const rows = await real(dir, 80, 24, ["keys:O", `keys:${target}\r`], ["home/link.md"]);
+    // No strip: the crumb is on the second row, and the bar names the path it was opened by.
+    assert.equal(rows[1], " a.md");
+    assert.match(rows[0]!, /link\.md$/);
   });
 });

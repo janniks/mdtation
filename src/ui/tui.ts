@@ -12,7 +12,7 @@ import { FRAME, THEME, ease, mix } from "../core/theme.ts";
 import { createCliRenderer, TextRenderable } from "@opentui/core";
 import type { CliRenderer, KeyEvent, MouseEvent, Selection } from "@opentui/core";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -20,7 +20,7 @@ import { SGR, strip } from "../core/sgr.ts";
 import { styled } from "./styled.ts";
 import type { Overlay } from "./overlay.ts";
 import { Crumb, Dropdown, MenuBar, StatusBar, Strip } from "./chrome.ts";
-import { cut, names, rows as opened } from "../core/tabs.ts";
+import { cut, names, rows as opened, tilde } from "../core/tabs.ts";
 import { deep, type Found } from "../core/walk.ts";
 import { Help } from "./help.ts";
 import { Palette } from "./palette.ts";
@@ -98,6 +98,15 @@ import {
 const FOOTER = 1;
 /** Window for the second quit on unsaved changes (Claude Code uses the same 2 s). */
 const AGAIN = 2000;
+/** `file` with links resolved, or as given when it cannot be. */
+function real(file: string): string {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
 /** How long the opener's query must rest before a folder typed into it is walked, in ms. */
 const REST = 150;
 /** A change on disk glows: these ms to come up, to stay, and to fade, redrawn every `FRAME` ms. */
@@ -365,7 +374,8 @@ export class TuiShell {
    * reads take a moment: the same file may have opened meanwhile, or a popup may be up, which
    * the new tab then waits behind, marked. */
   private async add(file: string): Promise<void> {
-    const find = () => this.tabs.find((t) => t.file === file);
+    // A link and its file are one tab; the tab keeps the path it was opened by.
+    const find = () => this.tabs.find((t) => t.file === file || real(t.file) === real(file));
     if (find()) {
       this.show(find()!);
       return;
@@ -415,6 +425,7 @@ export class TuiShell {
         const go = () =>
           deep(at).then((found) => {
             entry.found = found;
+            memo = undefined;
             // A walk that comes back after the opener closed, or moved to another folder, shows nothing.
             if (this.overlay === popup && now === at) popup.redo();
           });
@@ -444,7 +455,13 @@ export class TuiShell {
       const deeper = found.files.filter(
         (f) => f.includes("/") && !this.tabs.some((t) => t.file === join(at, f)),
       );
-      return opened(q, others, [...own, ...deeper], at.replace(homedir(), "~"));
+      return opened(q, others, [...own, ...deeper], tilde(at, homedir()));
+    };
+    // `rank` and `sel` ask for the same query in a row: rank it once.
+    let memo: { q: string; out: ReturnType<typeof list> } | undefined;
+    const ranked = (q: string) => {
+      if (memo?.q !== q) memo = { q, out: list(q) };
+      return memo.out;
     };
     const popup = new Palette(
       this.renderer,
@@ -468,8 +485,8 @@ export class TuiShell {
         query,
         heads: true,
         tall: true,
-        rank: (q) => list(q).list,
-        sel: (q) => list(q).sel,
+        rank: (q) => ranked(q).list,
+        sel: (q) => ranked(q).sel,
         foot: () => (full ? "first 5000 files" : undefined),
       },
     );
@@ -482,7 +499,7 @@ export class TuiShell {
       return [
         "../",
         ...readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-          const md = e.isFile() && /\.(md|mdx|markdown)$/i.test(e.name);
+          const md = (e.isFile() || e.isSymbolicLink()) && /\.(md|mdx|markdown)$/i.test(e.name);
           const open = this.tabs.some((t) => t.file === join(dir, e.name));
           return e.name.startsWith(".") || open || !(md || e.isDirectory())
             ? []

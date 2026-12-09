@@ -38,6 +38,11 @@ export interface Row {
   readonly used: number;
 }
 
+/** `path` with the `home` folder shown as `~`: the folder itself, or what is under it. */
+export function tilde(path: string, home: string): string {
+  return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+}
+
 /** `docs/re` is directory `docs/` and query `re`. */
 export function cut(query: string): { dir: string; rest: string } {
   const at = query.lastIndexOf("/") + 1;
