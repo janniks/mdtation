@@ -45,7 +45,8 @@ export function cut(query: string): { dir: string; rest: string } {
 }
 
 /** The opener's rows for `query`: `tabs` (all but the front one) most recently used first, then the
- * `files` of a folder (folders end in `/`): `../`, folders, files, each by name. A query filters
+ * `files` of a folder (folders end in `/`): `../`, folders, its own files, then files deeper down
+ * (`sub/x.md`, the folder part muted), each by name or path. A query filters
  * and sorts both groups by score, tabs staying on top; a query that leads with a folder lists only
  * that folder's files. The row to select is the best of both, a tab on a tie; with no query the
  * first tab, else the first file. Ids are `tab:<place>`, and `file:` with the folder typed and the name. */
@@ -59,7 +60,8 @@ export function rows(
   const order = [
     ...files.filter((f) => f === "../"),
     ...files.filter((f) => f.endsWith("/") && f !== "../").toSorted(),
-    ...files.filter((f) => !f.endsWith("/")).toSorted(),
+    ...files.filter((f) => !f.includes("/")).toSorted(),
+    ...files.filter((f) => f.includes("/") && !f.endsWith("/")).toSorted(),
   ];
   const ranked = <T>(list: readonly T[], title: (x: T) => string) =>
     list
@@ -86,6 +88,7 @@ export function rows(
       keys: [],
       group: where ? `Files  ${where}` : "Files",
       marks: hit.at,
+      lead: x.endsWith("/") ? undefined : x.lastIndexOf("/") + 1,
     })),
   ];
   const scores = [...head, ...tail].map((h) => h.hit.score);

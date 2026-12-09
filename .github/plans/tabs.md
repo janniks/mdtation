@@ -171,3 +171,4 @@ Two commits: the move, then the feature.
 | 2 | feat(tui): a strip of tab names under the menu bar | 415 of 415 tests |
 | 3 | feat(tui): O opens files, from the tabs and the folder | 426 of 426 tests |
 | 4 | feat(tui): gt, gT, 3gt and the : names for tabs | 434 of 434 tests |
+| owner changes | 440f139 the + button; 2c33841 one height; dfbdaae names only; subfolder search | 435, 436, 436, 442 of as many tests |

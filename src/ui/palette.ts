@@ -9,6 +9,7 @@ import {
   bg,
   bold,
   dim,
+  fg,
 } from "@opentui/core";
 import type { CliRenderer, KeyEvent, MouseEvent, TextChunk } from "@opentui/core";
 import { COMMANDS } from "../core/commands.ts";
@@ -37,6 +38,7 @@ export class Palette implements Overlay {
   private readonly move?: (id: string) => void;
   private readonly first: (query: string) => number;
   private readonly heads: boolean;
+  private readonly foot?: () => string | undefined;
 
   constructor(
     renderer: CliRenderer,
@@ -61,6 +63,8 @@ export class Palette implements Overlay {
       /** Keep one height whatever the rows: two thirds of the screen, at least 12 list rows,
        * at most the screen less 4; typing never resizes it, spare rows sit under the list. */
       tall?: boolean;
+      /** A dim line under the rows, if any. */
+      foot?: () => string | undefined;
     } = {},
   ) {
     this.renderer = renderer;
@@ -71,6 +75,7 @@ export class Palette implements Overlay {
     const sel = opts.sel ?? 0;
     this.first = typeof sel === "function" ? sel : (q) => (q.trim() ? 0 : sel);
     this.heads = opts.heads ?? false;
+    this.foot = opts.foot;
     this.hits = this.find(opts.query ?? "");
     this.sel = this.first(opts.query ?? "");
     this.inner = Math.min(opts.width ?? 48, Math.max(24, renderer.width - 4));
@@ -143,16 +148,30 @@ export class Palette implements Overlay {
     if (c) this.move?.(c.id);
   }
 
-  /** Screen rows in order: a heading's text, or the index of a hit. */
-  private lines(): (string | number)[] {
-    return this.hits.flatMap((c, i) =>
-      this.heads && c.group !== this.hits[i - 1]?.group ? [` ${c.group ?? ""}`, i] : [i],
-    );
+  /** The rows changed under the same query: find them again, the selected row kept. */
+  redo(): void {
+    const id = this.hits[this.sel]?.id;
+    this.hits = this.find(this.input.value);
+    const i = this.hits.findIndex((c) => c.id === id);
+    this.sel = i < 0 ? this.first(this.input.value) : i;
+    this.draw();
   }
 
-  /** The window's first screen row: the selected hit stays in view. */
+  /** Screen rows in order: a heading's text (or the foot), or the index of a hit. */
+  private lines(): (string | number)[] {
+    const foot = this.foot?.();
+    return [
+      ...this.hits.flatMap((c, i) =>
+        this.heads && c.group !== this.hits[i - 1]?.group ? [` ${c.group ?? ""}`, i] : [i],
+      ),
+      ...(foot ? [`  ${foot}`] : []),
+    ];
+  }
+
+  /** The window's first screen row: the selected hit stays in view, and the last one brings the foot. */
   private top(lines: (string | number)[]): number {
-    return Math.max(0, Math.min(lines.indexOf(this.sel) - this.max + 1, lines.length - this.max));
+    const at = this.sel === this.hits.length - 1 ? lines.length - 1 : lines.indexOf(this.sel);
+    return Math.max(0, Math.min(at - this.max + 1, lines.length - this.max));
   }
 
   /** The hit on screen row `row`, if that row holds one. */
@@ -175,14 +194,19 @@ export class Palette implements Overlay {
       const h = this.stay ? `[${c.keys[0] ?? ""}]` : hint(c.keys[0]);
       const title = cut(c.title, this.inner - h.length - 5);
       const pad = " ".repeat(this.inner - displayWidth(title) - h.length - 4);
-      // Letters a fuzzy query matched are bold; a row without marks stays one chunk.
-      const row = c.marks?.length
-        ? [
-            chunk("  "),
-            ...title.split("").map((ch, k) => (c.marks!.includes(k) ? bold(chunk(ch)) : chunk(ch))),
-            chunk(`${pad}${h}  `),
-          ]
-        : [chunk(`  ${title}${pad}${h}  `)];
+      // Letters a fuzzy query matched are bold, a file's folder muted; a plain row stays one chunk.
+      const lead = c.lead ?? 0;
+      const row =
+        c.marks?.length || lead
+          ? [
+              chunk("  "),
+              ...title.split("").map((ch, k) => {
+                const cell = c.marks?.includes(k) ? bold(chunk(ch)) : chunk(ch);
+                return k < lead ? fg(THEME.muted)(cell) : cell;
+              }),
+              chunk(`${pad}${h}  `),
+            ]
+          : [chunk(`  ${title}${pad}${h}  `)];
       out.push(...(x === this.sel ? row.map(bg(THEME.active)) : row), chunk("\n"));
     });
     this.list.content = new StyledText(

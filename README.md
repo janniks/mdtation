@@ -71,7 +71,7 @@ MDTATION_THEME=light mdtation plans/auth.md
 | `/` | find in the file |
 | `n` `N` | next, previous match (`Esc` clears the highlight) |
 | `:` | command palette (`:42` goes to line 42) |
-| `O` | open a file: the other tabs, then the files next to the page, fuzzy; `sub/` or `../` walks folders |
+| `O` | open a file: the other tabs, then the markdown files under the page's folder, fuzzy on the path; `sub/` or `../` walks folders |
 | `t` `T` | next, previous tab (`3t` the third; `gt` `gT` `3gt` as in vim) |
 | `x` | close the tab |
 | `:n` `:p` `:e` `:d` | next, previous, open, close, as in `less` (`:bn` `:bp` `:b` `:ls` `:bd` as in vim; `:e name` types it) |

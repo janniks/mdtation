@@ -11,3 +11,5 @@ A strip of tab names under the menu bar; a dot marks a tab that changed in the b
 `gt`, `gT` and `3gt` work as in vim; `:n`, `:p`, `:e`, `:b`, `:d` as in `less` and vim.
 
 A `+` after the last tab opens the opener on click.
+
+The opener finds markdown files in subfolders too, matching on the path (`spsea` finds `specs/search.md`); in a git repo it follows `.gitignore`.

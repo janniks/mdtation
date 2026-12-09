@@ -21,6 +21,7 @@ import { styled } from "./styled.ts";
 import type { Overlay } from "./overlay.ts";
 import { Crumb, Dropdown, MenuBar, StatusBar, Strip } from "./chrome.ts";
 import { cut, names, rows as opened } from "../core/tabs.ts";
+import { deep, type Found } from "../core/walk.ts";
 import { Help } from "./help.ts";
 import { Palette } from "./palette.ts";
 import { Modal } from "./modal.ts";
@@ -378,43 +379,60 @@ export class TuiShell {
    * A query that leads with a folder (`../`, `sub/`, `/abs/`, `~/`) lists that folder instead;
    * Enter on a folder reopens with its path typed, so the list walks into it. */
   private opener(query = "", base = this.tab.file ? dirname(this.tab.file) : this.dir): void {
+    // Per folder, read once while the opener is open: its own entries at once, the files deeper
+    // down when the walk returns (the list then fills in, the selected row kept).
+    const seen = new Map<string, { own: string[]; found: Found }>();
+    let full = false;
     const list = (q: string) => {
       const { dir } = cut(q);
       const at = resolve(base, dir.replace(/^~\//, `${homedir()}/`));
+      if (!seen.has(at)) {
+        const entry = { own: this.listing(at), found: { files: [] as string[], full: false } };
+        seen.set(at, entry);
+        deep(at).then((found) => {
+          entry.found = found;
+          if (this.overlay === popup) popup.redo();
+        });
+      }
+      const { own, found } = seen.get(at)!;
+      full = found.full;
       const all = names(this.tabs.map((t) => t.file));
       const others = this.tabs.flatMap((t, i) =>
         t === this.tab || !t.file ? [] : [{ name: all[i]!, place: i + 1, used: t.used }],
       );
-      return opened(q, others, this.listing(at), at.replace(homedir(), "~"));
+      const deeper = found.files.filter(
+        (f) => f.includes("/") && !this.tabs.some((t) => t.file === join(at, f)),
+      );
+      return opened(q, others, [...own, ...deeper], at.replace(homedir(), "~"));
     };
-    this.open(
-      new Palette(
-        this.renderer,
-        (id) => {
-          const path = id.slice(5);
-          if (id.startsWith("tab:")) {
-            this.show(this.tabs[Number(id.slice(4)) - 1]!);
-            return;
-          }
-          if (path.endsWith("/")) {
-            this.opener(path, base);
-            return;
-          }
-          this.safe(this.add(resolve(base, path.replace(/^~\//, `${homedir()}/`))));
-        },
-        () => this.close(),
-        {
-          title: "Open",
-          hint: "type a file name…",
-          width: 58,
-          query,
-          heads: true,
-          tall: true,
-          rank: (q) => list(q).list,
-          sel: (q) => list(q).sel,
-        },
-      ),
+    const popup = new Palette(
+      this.renderer,
+      (id) => {
+        const path = id.slice(5);
+        if (id.startsWith("tab:")) {
+          this.show(this.tabs[Number(id.slice(4)) - 1]!);
+          return;
+        }
+        if (path.endsWith("/")) {
+          this.opener(path, base);
+          return;
+        }
+        this.safe(this.add(resolve(base, path.replace(/^~\//, `${homedir()}/`))));
+      },
+      () => this.close(),
+      {
+        title: "Open",
+        hint: "type a file name…",
+        width: 58,
+        query,
+        heads: true,
+        tall: true,
+        rank: (q) => list(q).list,
+        sel: (q) => list(q).sel,
+        foot: () => (full ? "first 5000 files" : undefined),
+      },
     );
+    this.open(popup);
   }
 
   /** `../`, the folders (ending in `/`) and the markdown files in `dir`; dot files and open files left out. */

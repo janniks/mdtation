@@ -28,6 +28,8 @@ export interface Command {
   readonly alias?: readonly string[];
   /** Title positions a fuzzy query matched; the palette prints them bold. */
   readonly marks?: readonly number[];
+  /** Leading title cells the palette prints muted: a file's folder. */
+  readonly lead?: number;
 }
 
 /** The canonical command table. First-match-wins on key dispatch. Declaration

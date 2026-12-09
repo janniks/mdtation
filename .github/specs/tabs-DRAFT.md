@@ -121,6 +121,28 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
 - Enter on a file opens it as a new tab at the end of the strip and brings it to the front.
 - Enter on a folder (or `../`) puts its path in the input, so the list shows that folder: this is the file browser.
 
+### Opener, files deeper down
+
+```
+┌────────────────────────── Open ──────────────────────────┐
+│spsea                                                     │
+│──────────────────────────────────────────────────────────│
+│ Files  ~/code/mdtation                                   │
+│  .github/specs/search.md                                 │
+│  .github/specs/stable/audit.md                           │
+│  .github/specs/renderer-enhancements.md                  │
+└──────────────────────────────────────────────────────────┘
+```
+
+- Files are every markdown file in the tree under the folder, matched on the path from it, so `spsea` finds `.github/specs/search.md` (the owner's request, 2026-12-09, as VS Code's quick open).
+  - The folder part is `THEME.muted`, the name `THEME.text`; matched letters are bold in both.
+  - With no query: `../`, the folder's own folders and files, then the files deeper down by path.
+- In a git work tree, `git ls-files -co --exclude-standard` lists them, with git's own ignore rules; elsewhere, or when git fails, a walk that skips dot folders and `node_modules` and reads no ignore files.
+  - Both run in the background: the folder's own entries show at once, the deeper files fill in under them when the list returns, the selected row kept.
+  - Shallow files first, at most 5000; past that, a muted `first 5000 files` under the list.
+  - Measured (Linux VM, median of 5): this repo 65 files in 6 ms with git, where the plain walk reaches the 5000 cap in 42 ms (mostly git-ignored `research/`); a 20,000-file git tree (15,000 markdown) 84 ms; the plain walk on it 27 ms to the cap. Ranking 5000 paths takes 2 to 3 ms a key.
+- Open files stay out of the list; a query with a `/` and Enter on a folder narrow to that folder as before, deeper files included.
+
 ### Opener, one tab
 
 ```
@@ -310,6 +332,7 @@ export function rows(query: string, tabs: readonly Row[], files: readonly string
 ## Decided
 
 - 2026-12-09, owner: all 11 open questions take the recommended answer; "build it, I'll request changes after".
+- 2026-12-09, owner, after the build: a `+` after the tabs opens the opener; the opener and `:` keep one height (at least 12 list rows); the opener's tab rows show names only; the opener searches subfolders (git's list in a work tree, else a walk); `O` stays the key.
 - So: `t`/`T` with `gt`/`gT` by taking the `g` back; the opener on `O`; `x` closes and `q` quits all; the strip from the second tab; one `•` mark; one file per verb, `print` takes several; no argument opens the opener; exact `:` aliases win; one search query; no numbers in the strip; `C` copies the front tab.
 
 ## Open questions
@@ -376,3 +399,10 @@ Picked while building, for the owner to confirm or change.
 - [ ] `:b` with no name is the opener, not "the buffer by number".
   - Why: `3t` already goes by number.
 - [ ] `3gt` takes the `g`'s count as the tab's place; `g` then `3t` is plain `3t` after a `g`, so the caret stays at the top.
+- [ ] Inside a git work tree, a folder git ignores (as `research/` here) lists only its own entries, no deeper files: git says none, and there is no fall back to the walk.
+  - Other: walk when git lists nothing; costs a walk in every git folder without markdown.
+- [ ] Git lists files in dot folders (`.github/specs/…`), the walk skips them, and the folder rows skip dot folders in both.
+  - Why: the owner's own example is `.github/specs/search.md`; git already drops what is ignored.
+- [ ] With a query, deeper files rank by score together with the folder's own files; when the walk returns late, rows may move around the selected row, which stays selected.
+  - Other: deeper files always under the folder's own (nothing moves, but a deep exact match ranks under a weak near one).
+- [ ] Past the cap, the first 5000 are the shallowest, then by path; git's full list is read and cut, the walk stops at the cap.

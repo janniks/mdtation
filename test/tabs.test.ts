@@ -235,13 +235,29 @@ describe("the opener's rows", () => {
     );
     assert.deepEqual(list[0]!.marks, [0, 5]);
   });
+
+  test("files deeper down come last, by path, their folder muted", () => {
+    const deep = ["b.md", "sub/", "a.md", "sub/z.md", "docs/specs/search.md"];
+    const list = opened("", [], deep).list;
+    assert.deepEqual(
+      list.map((c) => c.title),
+      ["sub/", "a.md", "b.md", "docs/specs/search.md", "sub/z.md"],
+    );
+    assert.deepEqual(
+      list.map((c) => c.lead),
+      [undefined, 0, 0, 11, 4],
+    );
+    const hit = opened("spsea", [], deep);
+    assert.equal(hit.list[hit.sel]!.id, "file:docs/specs/search.md");
+  });
 });
 
-/** A folder with `a.md`, `b.md`, `notes.md` and `sub/c.md`. */
+/** A folder with `a.md`, `b.md`, `notes.md`, `sub/c.md` and `docs/specs/search.md`. */
 function folder(): string {
   const dir = join(mkdtempSync(join(tmpdir(), "mdt-open-")), "home");
   mkdirSync(join(dir, "sub"), { recursive: true });
-  for (const f of ["a.md", "b.md", "notes.md", "sub/c.md"]) {
+  mkdirSync(join(dir, "docs/specs"), { recursive: true });
+  for (const f of ["a.md", "b.md", "notes.md", "sub/c.md", "docs/specs/search.md"]) {
     writeFileSync(join(dir, f), `# ${f}\n\nText.\n`);
   }
   writeFileSync(join(dir, ".hidden.md"), "x");
@@ -267,7 +283,24 @@ describe("the opener", () => {
     const list = box(rows);
     assert.ok(list.some((r) => r.startsWith(" Files  ")));
     assert.ok(!list.includes(" Tabs"));
-    assert.deepEqual(list.slice(-4), ["  ../", "  sub/", "  b.md", "  notes.md"]);
+    assert.deepEqual(list.slice(-7), [
+      "  ../",
+      "  docs/",
+      "  sub/",
+      "  b.md",
+      "  notes.md",
+      "  docs/specs/search.md",
+      "  sub/c.md",
+    ]);
+  });
+
+  test("a query finds files deeper down", { skip: !usable }, async () => {
+    const dir = folder();
+    const rows = await real(dir, 80, 24, ["keys:O", "keys:spsea"], ["home/a.md"]);
+    assert.match(box(rows)[2]!, /^ Files  /);
+    assert.deepEqual(box(rows).slice(3), ["  docs/specs/search.md"]);
+    const open = await real(dir, 80, 24, ["keys:O", "keys:spsea\r"], ["home/a.md"]);
+    assert.equal(open[1], " a.md  search.md   +");
   });
 
   test("a query and Enter open a tab; O Enter goes back and forth", { skip: !usable }, async () => {
