@@ -122,7 +122,7 @@ describe("the strip", () => {
     { skip: !usable },
     async () => {
       const rows = await real(two, 80, 24, []);
-      assert.equal(rows[1], " tour.md  sentences.md");
+      assert.equal(rows[1], " tour.md  sentences.md   +");
       assert.equal(rows[2], " mdtation tour");
       assert.equal(rows[0]!.trimEnd(), " File  View  Comments  Help");
       const one = await real(two, 80, 24, ["keys:x"]);
@@ -135,8 +135,9 @@ describe("the strip", () => {
     const rows = await real(files, 80, 24, ["keys:7t"]);
     assert.ok(rows[1]!.startsWith(" ‹"), rows[1]);
     assert.match(rows[1]!, / 07-nnnn\.md /);
-    assert.match(rows[1]!, /\d›$/);
-    assert.ok(rows[1]!.length <= 80);
+    // The `+` takes the right end, after the count.
+    assert.match(rows[1]!, /\d› +\+$/);
+    assert.equal(rows[1]!.length, 79);
   });
 
   test(
@@ -145,10 +146,10 @@ describe("the strip", () => {
     async () => {
       const before = await real(two, 80, 24, ["keys:t"]);
       const after = await real(two, 80, 24, ["keys:t", "write:test/fixtures/tiny.md"]);
-      assert.equal(after[1], " tour.md• sentences.md");
+      assert.equal(after[1], " tour.md• sentences.md   +");
       assert.equal(after[1]!.indexOf("sentences"), before[1]!.indexOf("sentences"));
       const back = await real(two, 80, 24, ["keys:t", "write:test/fixtures/tiny.md", "keys:T"]);
-      assert.equal(back[1], " tour.md  sentences.md");
+      assert.equal(back[1], " tour.md  sentences.md   +");
       assert.equal(back[2], " Short");
     },
   );
@@ -163,6 +164,22 @@ describe("the strip", () => {
     const rows = await real(two, 80, 24, ["keys:\x1b[<0;14;2M\x1b[<0;14;2m"]);
     assert.equal(rows[2], " Sentences");
   });
+
+  test(
+    "a click on the + opens the opener; with a popup open, it only closes it",
+    {
+      skip: !usable,
+    },
+    async () => {
+      // ` tour.md  sentences.md   +`: the `+` is column 26.
+      const click = "keys:\x1b[<0;26;2M\x1b[<0;26;2m";
+      const rows = await real(two, 80, 24, [click]);
+      assert.ok(rows.some((r) => r.includes("─ Open ─")));
+      const shut = await real(two, 80, 24, ["keys:o", click]);
+      assert.ok(!shut.some((r) => r.includes("─ Open ─") || r.includes("─ Outline ─")));
+      assert.equal(shut[2], " mdtation tour");
+    },
+  );
 });
 
 describe("cut", () => {
@@ -252,7 +269,7 @@ describe("the opener", () => {
   test("a query and Enter open a tab; O Enter goes back and forth", { skip: !usable }, async () => {
     const dir = folder();
     const open = await real(dir, 80, 24, ["keys:O", "keys:no\r"], ["home/a.md"]);
-    assert.equal(open[1], " a.md  notes.md");
+    assert.equal(open[1], " a.md  notes.md   +");
     assert.equal(open[2], " notes.md");
     const tabs = await real(dir, 80, 24, ["keys:O", "keys:no\r", "keys:O"], ["home/a.md"]);
     assert.deepEqual(box(tabs).slice(2, 4), [
@@ -276,9 +293,9 @@ describe("the opener", () => {
     const rows = await real(dir, 80, 24, ["keys:O", "keys:sub/"], ["home/a.md"]);
     assert.deepEqual(box(rows).slice(-2), ["  ../", "  c.md"]);
     const open = await real(dir, 80, 24, ["keys:O", "keys:sub/\r"], ["home/a.md"]);
-    assert.equal(open[1], " a.md  c.md");
+    assert.equal(open[1], " a.md  c.md   +");
     const walk = await real(dir, 80, 24, ["keys:O", "keys:\x1b[A\r", "keys:\r"], ["home/a.md"]);
-    assert.equal(walk[1], " a.md  c.md");
+    assert.equal(walk[1], " a.md  c.md   +");
   });
 
   test("Escape changes nothing", { skip: !usable }, async () => {

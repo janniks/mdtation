@@ -203,14 +203,18 @@ export interface Label {
   readonly mark?: "news" | "dirty";
 }
 
-/** The row of tab names under the menu bar. The front tab sits on the active slab; when the
- * tabs overflow, the row is a window on them, with a count of the hidden ones at each end. */
+/** The `+` that opens the opener, on a slab one step off the bar. */
+const PLUS = " + ";
+
+/** The row of tab names under the menu bar. The front tab sits on the active slab, and a `+`
+ * follows the last tab; when the tabs overflow, the row is a window on them, with a count of the
+ * hidden ones at each end and the `+` at the right end. */
 export class Strip {
   readonly node: BoxRenderable;
   private readonly text: TextRenderable;
   /** First tab in the window. */
   private from = 0;
-  /** Tab per cell, -1 for a count, undefined for nothing. */
+  /** Tab per cell, -1 for a count or the `+`, undefined for nothing. */
   private cells: (number | undefined)[] = [];
 
   constructor(
@@ -240,8 +244,9 @@ export class Strip {
     const cols = this.renderer.width;
     const widths = tabs.map((t) => displayWidth(t.name) + 2);
     const total = (a: number, b: number) => widths.slice(a, b).reduce((x, y) => x + y, 0);
-    const over = total(0, tabs.length) > cols;
-    const room = over ? cols - ENDS * 2 : cols;
+    // The `+` takes one blank cell and its slab after the last tab.
+    const over = total(0, tabs.length) + 1 + PLUS.length > cols;
+    const room = over ? cols - ENDS * 2 - PLUS.length : cols;
     const from = (this.from = span(widths, front, this.from, room));
     const fit = widths.findIndex((_, i) => i >= from && total(from, i + 1) > room);
     const to = fit < 0 ? tabs.length : fit;
@@ -249,19 +254,24 @@ export class Strip {
     const left = over ? (from ? `‹${from}`.padStart(3).padEnd(ENDS) : " ".repeat(ENDS)) : "";
     const hidden = tabs.length - to;
     const right = over ? (hidden ? `${hidden}›`.padEnd(3).padStart(ENDS) : " ".repeat(ENDS)) : "";
-    const gap = " ".repeat(Math.max(0, cols - left.length - right.length - total(from, to)));
+    const gap = " ".repeat(
+      Math.max(0, cols - left.length - right.length - PLUS.length - total(from, to)),
+    );
+    // Overflowing, the `+` takes the right end; else it follows the last tab after one blank cell.
+    const [before, after] = over ? [gap, ""] : [" ", gap.slice(1)];
     const out: TextChunk[] = [chunk(left)];
     for (let i = from; i < to; i++) {
       const name = chunk(` ${tabs[i]!.name}`);
       const dot = mark(tabs[i]!.mark);
       out.push(...(i === front ? [fg(THEME.text)(name), dot].map(bg(THEME.active)) : [name, dot]));
     }
-    out.push(chunk(gap + right));
+    out.push(chunk(before + right), bg(THEME.input)(fg(THEME.muted)(chunk(PLUS))), chunk(after));
     this.cells = [
       ...[...left].map(() => (from ? -1 : undefined)),
       ...widths.slice(from, to).flatMap((w, k) => Array<number>(w).fill(from + k)),
-      ...[...gap].map(() => undefined),
+      ...[...before].map(() => undefined),
       ...[...right].map(() => (hidden ? -1 : undefined)),
+      ...[...PLUS].map(() => -1),
     ];
     this.text.content = new StyledText(out);
   }

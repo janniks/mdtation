@@ -16,14 +16,14 @@ The command line takes several files, and the comment store, the events log and 
 ## Mockups
 
 All at 80 columns, taken from real frames of `test/tour.md` with the new rows drawn in.
-The `‾` row is not on screen: it marks the cells that carry the front tab's slab (`THEME.active` behind `THEME.text`).
+The `‾` row is not on screen: it marks the cells that carry the front tab's slab (`THEME.active` behind `THEME.text`), and the `+` button's slab (`THEME.input`).
 
 ### Tab strip, three tabs
 
 ```
  File  View  Comments  Help
- tour.md  README.md  counts.md•
-         ‾‾‾‾‾‾‾‾‾‾‾
+ tour.md  README.md  counts.md•  +
+         ‾‾‾‾‾‾‾‾‾‾‾            ‾‾‾
  mdtation tour
 > # mdtation tour
 
@@ -39,6 +39,9 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
   - The mark takes a cell the tab already has, so no tab moves when it appears.
 - The file name leaves the bar's right end while the strip shows; `(unsaved changes)` stays there.
 - A click on a tab brings it to the front; with an overlay open the click only closes the overlay, as on the menu bar.
+- ` + ` after the last tab and one blank cell: a button that opens the opener, as `O` does (added on the owner's request, 2026-12-09).
+  - `+` in `THEME.muted` on `THEME.input`, the slab one step off the bar (the input field's colour); the `+` on it is 4.2 to 1 in both themes.
+  - No border, no weight; the strip has no hover state, so neither has the `+`.
 
 ### One tab
 
@@ -58,8 +61,8 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
 ### Many tabs
 
 ```
- ‹2  search.md  counts.md  caret.md  toast.md  scroll.md  outline.md         4›
-                                              ‾‾‾‾‾‾‾‾‾‾‾
+ ‹2  search.md  counts.md  caret.md  toast.md  scroll.md  outline.md      4›  +
+                                              ‾‾‾‾‾‾‾‾‾‾‾                    ‾‾‾
 ```
 
 - Tabs never shrink; a name longer than 24 cells is cut with `…`.
@@ -67,6 +70,7 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
   - The window moves only as far as it must to show the front tab whole, as the web strip does (`reveal` in `web/src/Tabs.tsx`).
   - Four cells at each end are kept for the count of tabs hidden on that side, in `THEME.muted`; an end with none hidden stays blank.
   - A click on a count opens the opener.
+  - The `+` takes the right end, after the count; the window keeps its three cells, so nothing moves when tabs start to overflow.
 - Twelve tabs here: two hidden left, six shown, four hidden right.
 
 ### Opener, empty query
