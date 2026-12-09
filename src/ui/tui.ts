@@ -329,9 +329,13 @@ export class TuiShell {
     }
   }
 
-  /** Bring `tab` to the front: it keeps its place, and what changed while it was away glows now. */
+  /** Bring `tab` to the front: it keeps its place, and what changed while it was away glows now.
+   * Key state of the tab before (a count, a `g` to take back, a refusal to confirm) stays behind. */
   private show(tab: Tab): void {
     this.tab = tab;
+    this.count = null;
+    this.back = undefined;
+    this.guard = { id: "", at: 0 };
     tab.news = false;
     tab.used = Math.max(...this.tabs.map((t) => t.used)) + 1;
     tab.view = clampViewport(this.fit(), tab.doc.lines.length);

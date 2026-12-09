@@ -404,7 +404,7 @@ describe("gt and the : names", () => {
 function tasks(): string[] {
   const dir = mkdtempSync(join(tmpdir(), "mdt-race-"));
   writeFileSync(join(dir, "a.md"), "- [ ] alpha task\n\nText A.\n");
-  writeFileSync(join(dir, "b.md"), "B text.\n");
+  writeFileSync(join(dir, "b.md"), "- [ ] beta task\n\nB text.\n");
   return [join(dir, "a.md"), join(dir, "b.md")];
 }
 
@@ -446,5 +446,35 @@ describe("a key that switches tabs while a read or write is under way", () => {
     const rows = await real(folder(), 80, 24, ["keys:O", "keys:no\rOno\r"], ["home/a.md"]);
     assert.equal(rows[1], " a.md  notes.md   +");
     assert.equal(rows[2], " notes.md");
+  });
+});
+
+/** A click on the strip at column `x`. */
+const at = (x: number) => `keys:\x1b[<0;${x};2M\x1b[<0;${x};2m`;
+
+describe("a click on the strip starts the next tab fresh", () => {
+  test("x on unsaved edits, a click to another, x asks again", { skip: !usable }, async () => {
+    const rows = await real(tasks(), 80, 24, [
+      tick,
+      "keys:t",
+      tick,
+      "keys:T",
+      "keys:x",
+      at(9),
+      "keys:x",
+    ]);
+    assert.equal(rows[1], " a.md• b.md•  +");
+    assert.match(rows[23]!, /UNSAVED/);
+  });
+
+  test("g, a click to another, t is a plain t", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, ["keys:10G", "keys:g", at(14), "keys:t", "keys:T"]);
+    assert.equal(rows[2], " Sentences");
+    assert.match(rows[23]!, /^ Ln 1\/282/);
+  });
+
+  test("a count, a click to another, j moves one line", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, ["keys:3", at(14), "keys:j"]);
+    assert.match(rows[23]!, /^ Ln 2\/282/);
   });
 });
