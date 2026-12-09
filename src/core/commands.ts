@@ -24,6 +24,8 @@ export interface Command {
   readonly group?: string;
   /** `false` keeps the command out of the menu bar (still in help and the palette). */
   readonly menu?: boolean;
+  /** Short names typed in the palette (`:n`, as in `less` and vim); an exact one is the first row. */
+  readonly alias?: readonly string[];
   /** Title positions a fuzzy query matched; the palette prints them bold. */
   readonly marks?: readonly number[];
 }
@@ -35,10 +37,39 @@ export interface Command {
 export const COMMANDS = [
   { id: "save", title: "Save", category: "File", keys: ["ctrl+s"] },
   { id: "reload", title: "Reload", category: "File", keys: [] },
-  { id: "open", title: "Open file", category: "File", keys: ["shift+o"], group: "Tabs" },
-  { id: "nextTab", title: "Next tab", category: "File", keys: ["t"], group: "Tabs" },
-  { id: "prevTab", title: "Previous tab", category: "File", keys: ["shift+t"], group: "Tabs" },
-  { id: "close", title: "Close tab", category: "File", keys: ["x"], group: "Tabs" },
+  // `:` aliases from `less` (`:n`, `:p`, `:e`, `:d`) and vim (`:bn`, `:bp`, `:b`, `:ls`, `:bd`).
+  {
+    id: "open",
+    title: "Open file",
+    category: "File",
+    keys: ["shift+o"],
+    group: "Tabs",
+    alias: ["e", "b", "ls"],
+  },
+  {
+    id: "nextTab",
+    title: "Next tab",
+    category: "File",
+    keys: ["t"],
+    group: "Tabs",
+    alias: ["n", "bn"],
+  },
+  {
+    id: "prevTab",
+    title: "Previous tab",
+    category: "File",
+    keys: ["shift+t"],
+    group: "Tabs",
+    alias: ["p", "bp"],
+  },
+  {
+    id: "close",
+    title: "Close tab",
+    category: "File",
+    keys: ["x"],
+    group: "Tabs",
+    alias: ["d", "bd"],
+  },
   { id: "palette", title: "Command palette", category: "File", keys: [":"], group: "Tools" },
   { id: "settings", title: "Settings", category: "File", keys: [], group: "Tools" },
   { id: "quit", title: "Quit", category: "File", keys: ["q", "ctrl+c"], group: " " },

@@ -301,3 +301,37 @@ describe("the opener", () => {
     assert.match(list[2]!, /^ {2}Save +\^s$/);
   });
 });
+
+describe("gt and the : names", () => {
+  test("gt and gT keep the caret where it was", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, ["keys:10G", "keys:gt", "keys:gT"]);
+    assert.match(rows[23]!, /^ Ln 10\/53/);
+  });
+
+  test("2gt is the second tab, and the first keeps its line", { skip: !usable }, async () => {
+    const there = await real(two, 80, 24, ["keys:10G", "keys:2gt"]);
+    assert.equal(there[2], " Sentences");
+    const back = await real(two, 80, 24, ["keys:10G", "keys:2gt", "keys:T"]);
+    assert.match(back[23]!, /^ Ln 10\/53/);
+  });
+
+  test("a g with a key between stands", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, ["keys:10G", "keys:g", "keys:j", "keys:t", "keys:T"]);
+    assert.match(rows[23]!, /^ Ln 7\/53/);
+  });
+
+  test("3gg still goes to line 3", { skip: !usable }, async () => {
+    const rows = await real("test/fixtures/sentences.md", 80, 24, ["keys:3gg"]);
+    assert.match(rows[23]!, /^ Ln 3\/282/);
+  });
+
+  test(":n, :d and :e name", { skip: !usable }, async () => {
+    assert.equal((await real(two, 80, 24, ["keys::n\r"]))[2], " Sentences");
+    const shut = await real(two, 80, 24, ["keys::d\r"]);
+    assert.equal(shut[1], " Sentences");
+    const rows = await real(folder(), 80, 24, ["keys::e no\r"], ["home/a.md"]);
+    assert.ok(rows.some((r) => r.includes("─ Open ─")));
+    assert.deepEqual(box(rows).slice(0, 1), ["no"]);
+    assert.ok(box(rows).includes("  notes.md"));
+  });
+});

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
-import { COMMANDS } from "../src/core/commands.ts";
-import { filter, jump, rows } from "../src/core/palette.ts";
+import { COMMANDS, type Command } from "../src/core/commands.ts";
+import { filter, jump, named, rows } from "../src/core/palette.ts";
 
 const CAT = [
   { id: "quit", title: "Quit", category: "File", keys: ["q"] },
@@ -58,5 +58,38 @@ describe("palette", () => {
       COMMANDS.filter((c) => c.keys.length).length,
     );
     assert.ok(rows(COMMANDS).every((x) => x.items.every((i) => i.hint)));
+  });
+});
+
+const first = (q: string) => filter(COMMANDS, q)[0]?.id;
+
+describe("aliases", () => {
+  const plain: Command[] = COMMANDS.map((c) => ({ ...c, alias: undefined }));
+
+  test("an exact alias is the first row", () => {
+    assert.equal(first("n"), "nextTab");
+    assert.equal(first("bn"), "nextTab");
+    assert.equal(first("p"), "prevTab");
+    assert.equal(first("e"), "open");
+    assert.equal(first("ls"), "open");
+    assert.equal(first("d"), "close");
+    assert.equal(first("bd"), "close");
+  });
+
+  test("anything else ranks by title as before", () => {
+    for (const q of ["ne", "ed", "dis", "l"]) {
+      assert.deepEqual(
+        filter(COMMANDS, q).map((c) => c.id),
+        filter(plain, q).map((c) => c.id),
+        q,
+      );
+    }
+  });
+
+  test("e name and b name open the opener with the name typed", () => {
+    assert.equal(named("e notes")?.id, "open:notes");
+    assert.equal(named("b  re ad")?.id, "open:re ad");
+    assert.equal(named("e"), undefined);
+    assert.equal(named("edit"), undefined);
   });
 });

@@ -72,7 +72,7 @@ import {
   span,
   statusBar,
 } from "../core/renderer.ts";
-import { filter, jump as numbered } from "../core/palette.ts";
+import { filter, jump as numbered, named } from "../core/palette.ts";
 import { scan, slab, step as hop, type Hit } from "../core/search.ts";
 import {
   clampViewport,
@@ -122,8 +122,9 @@ export class TuiShell {
   /** Chord of the key being dispatched (for the status hint). */
   private chord = "";
   private count: number | null = null;
-  /** A counted `g` just ran, so a `g` straight after it is the second half of `42gg`. */
-  private pardon = false;
+  /** `g` (Top) just ran: where the caret was and the count it took, kept for one key. A `g` after
+   * a counted one is the second half of `42gg`; a `t` or `T` puts the caret back and switches tabs. */
+  private back?: { view: Viewport; seg: number; row?: number; n: number | null };
   overlay: Overlay | null = null;
   private readonly spec = specs(menus(COMMANDS));
   /** View-menu toggles keyed by command id, seeded from `mdtation.json`; flips are session-only. */
@@ -1415,9 +1416,23 @@ export class TuiShell {
     this.open(
       new Palette(
         this.renderer,
-        (x) => (x.startsWith(":") ? this.jump(x.slice(1)) : this.run(x)),
+        (x) => {
+          if (x.startsWith(":")) {
+            this.jump(x.slice(1));
+            return;
+          }
+          if (x.startsWith("open:")) {
+            this.opener(x.slice(5));
+            return;
+          }
+          this.run(x);
+        },
         () => this.close(),
-        { items, hint: tip, rank: (q) => [numbered(q) ?? filter(items(), q)].flat() },
+        {
+          items,
+          hint: tip,
+          rank: (q) => [numbered(q) ?? named(q) ?? filter(items(), q)].flat(),
+        },
       ),
     );
   }
@@ -1807,9 +1822,9 @@ export class TuiShell {
 
   private onKey = (e: KeyEvent): void => {
     this.chord = toChord(e);
-    // Only the key right after a counted `g` is pardoned.
-    const pardon = this.pardon;
-    this.pardon = false;
+    // Only the key right after a `g` may take it back.
+    const back = this.back;
+    this.back = undefined;
     if (!this.overlay && /^[0-9]$/.test(this.chord)) {
       e.preventDefault();
       this.count = Math.min(999999, (this.count ?? 0) * 10 + Number(this.chord));
@@ -1832,7 +1847,7 @@ export class TuiShell {
     // After a count, Escape, `d` and `q` only drop it; the second `g` of `42gg` does nothing.
     if (
       (n !== null && (e.name === "escape" || id === "archive" || id === "quit")) ||
-      (pardon && id === "top" && n === null)
+      (back !== undefined && back.n !== null && id === "top" && n === null)
     ) {
       e.preventDefault();
       return;
@@ -1844,8 +1859,14 @@ export class TuiShell {
       e.preventDefault(); // keep the opening key out of an overlay's input
       const menu = this.cur;
       const row = this.overlay instanceof Dropdown ? this.overlay.index : 0;
-      this.run(id, n);
-      this.pardon = id === "top" && n !== null;
+      const { view, seg, row: at } = this.tab;
+      // `gt`, `gT`, `3gt` as in vim: the `g` already went to the top, so put the caret back first.
+      const flip = back && n === null && (id === "nextTab" || id === "prevTab");
+      if (flip) {
+        Object.assign(this.tab, { view: back.view, seg: back.seg, row: back.row });
+      }
+      this.run(id, flip ? back.n : n);
+      this.back = id === "top" ? { view, seg, row: at, n } : undefined;
       if (menu >= 0 && this.cur === menu) {
         this.menuOpen(menu, row); // rebuild so toggles flipped by key show their new state
       }

@@ -2,12 +2,13 @@
 import type { Command } from "./commands.ts";
 import { hint } from "./menu.ts";
 
-/** Rank commands for `query`: title prefix > title substring > id/category substring. Empty query keeps catalog order. */
+/** Rank commands for `query`: exact alias > title prefix > title substring > id/category substring. Empty query keeps catalog order. */
 export function filter(commands: readonly Command[], query: string): Command[] {
   const q = query.trim().toLowerCase();
   if (!q) return [...commands];
   const rank = (c: Command) => {
     const title = c.title.toLowerCase();
+    if (c.alias?.includes(q)) return -1;
     if (title.startsWith(q)) return 0;
     if (title.includes(q)) return 1;
     if (`${c.id} ${c.category}`.toLowerCase().includes(q)) return 2;
@@ -18,6 +19,14 @@ export function filter(commands: readonly Command[], query: string): Command[] {
     .filter((x) => x.r < 3)
     .toSorted((a, b) => a.r - b.r || a.i - b.i)
     .map((x) => x.c);
+}
+
+/** `e name` or `b name` (vim's `:e`, `:b`): the one row that opens the opener with `name` typed. */
+export function named(query: string): Command | undefined {
+  const name = /^[eb]\s+(\S.*)$/.exec(query.trim())?.[1];
+  return name
+    ? { id: `open:${name}`, title: `Open ${name}`, category: "File", keys: [] }
+    : undefined;
 }
 
 /** A digits-only query is a line number: the one `Go to line N` row, else undefined. */

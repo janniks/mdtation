@@ -152,8 +152,9 @@ Two commits: the move, then the feature.
   - `keys:3gg` still goes to line 3 (`counts.md` unchanged).
   - `keys::n\r` is the next tab; `keys::d\r` closes one; `keys::e no\r` shows the opener with `no` typed.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] Every test of `test/counts.test.ts` passes untouched.
+  - [x] All tests above pass.
+    - `g` on `tour.md` goes to line 6, its first line of text, so `10G g j` leaves the caret on line 7.
+  - [x] Every test of `test/counts.test.ts` passes untouched.
 - Changeset: "`gt`, `gT` and `3gt` work as in vim; `:n`, `:p`, `:e`, `:b`, `:d` as in `less` and vim."
 
 ## Not in this plan
@@ -169,3 +170,4 @@ Two commits: the move, then the feature.
 | 1 | `8ae6208` refactor(tui): what belongs to the file lives in a Tab; feat(tui): several files open as tabs | 405 of 405 tests; start-up at 80x24, median of 5: 1 file 167 ms, 50 copies of `sentences.md` 193 ms |
 | 2 | feat(tui): a strip of tab names under the menu bar | 415 of 415 tests |
 | 3 | feat(tui): O opens files, from the tabs and the folder | 426 of 426 tests |
+\n| 4 | feat(tui): gt, gT, 3gt and the : names for tabs | 434 of 434 tests |\n
