@@ -3,11 +3,12 @@
  * sticky breadcrumb row, status bar. Pure models live in core/menu.ts and
  * core/crumb.ts; this file only wires OpenTUI boxes and mouse handlers.
  */
-import { BoxRenderable, StyledText, TextRenderable, fg } from "@opentui/core";
-import type { CliRenderer, KeyEvent } from "@opentui/core";
+import { BoxRenderable, StyledText, TextRenderable, bg, fg } from "@opentui/core";
+import type { CliRenderer, KeyEvent, MouseEvent, TextChunk } from "@opentui/core";
 import type { Overlay } from "./overlay.ts";
 import { prefix, step, type Menu, type Spec, width } from "../core/menu.ts";
 import { displayWidth, pad } from "../core/unicode.ts";
+import { span } from "../core/tabs.ts";
 import { chunk } from "./styled.ts";
 
 import { THEME } from "../core/theme.ts";
@@ -191,6 +192,84 @@ export class Crumb {
   set text(s: string) {
     this.node.content = ` ${s}`;
   }
+}
+
+/** Cells kept at each end of an overflowing strip for the count of tabs hidden on that side. */
+const ENDS = 4;
+
+/** A tab in the strip: its name, and its mark (changed in the back, or unsaved edits). */
+export interface Label {
+  readonly name: string;
+  readonly mark?: "news" | "dirty";
+}
+
+/** The row of tab names under the menu bar. The front tab sits on the active slab; when the
+ * tabs overflow, the row is a window on them, with a count of the hidden ones at each end. */
+export class Strip {
+  readonly node: BoxRenderable;
+  private readonly text: TextRenderable;
+  /** First tab in the window. */
+  private from = 0;
+  /** Tab per cell, -1 for a count, undefined for nothing. */
+  private cells: (number | undefined)[] = [];
+
+  constructor(
+    private readonly renderer: CliRenderer,
+    on: { pick(i: number): void },
+  ) {
+    this.node = new BoxRenderable(renderer, {
+      id: "strip",
+      height: 1,
+      width: "100%",
+      backgroundColor: THEME.bar,
+      onMouseUp: (e: MouseEvent) => {
+        const i = this.cells[e.x - this.node.x];
+        if (i !== undefined) on.pick(i);
+      },
+    });
+    this.text = new TextRenderable(renderer, {
+      content: "",
+      fg: THEME.muted,
+      selectable: false,
+      wrapMode: "none",
+    });
+    this.node.add(this.text);
+  }
+
+  set(tabs: readonly Label[], front: number): void {
+    const cols = this.renderer.width;
+    const widths = tabs.map((t) => displayWidth(t.name) + 2);
+    const total = (a: number, b: number) => widths.slice(a, b).reduce((x, y) => x + y, 0);
+    const over = total(0, tabs.length) > cols;
+    const room = over ? cols - ENDS * 2 : cols;
+    const from = (this.from = span(widths, front, this.from, room));
+    const fit = widths.findIndex((_, i) => i >= from && total(from, i + 1) > room);
+    const to = fit < 0 ? tabs.length : fit;
+    // Each end: four cells, the count when tabs hide on that side, else blank.
+    const left = over ? (from ? `‹${from}`.padStart(3).padEnd(ENDS) : " ".repeat(ENDS)) : "";
+    const hidden = tabs.length - to;
+    const right = over ? (hidden ? `${hidden}›`.padEnd(3).padStart(ENDS) : " ".repeat(ENDS)) : "";
+    const gap = " ".repeat(Math.max(0, cols - left.length - right.length - total(from, to)));
+    const out: TextChunk[] = [chunk(left)];
+    for (let i = from; i < to; i++) {
+      const name = chunk(` ${tabs[i]!.name}`);
+      const dot = mark(tabs[i]!.mark);
+      out.push(...(i === front ? [fg(THEME.text)(name), dot].map(bg(THEME.active)) : [name, dot]));
+    }
+    out.push(chunk(gap + right));
+    this.cells = [
+      ...[...left].map(() => (from ? -1 : undefined)),
+      ...widths.slice(from, to).flatMap((w, k) => Array<number>(w).fill(from + k)),
+      ...[...gap].map(() => undefined),
+      ...[...right].map(() => (hidden ? -1 : undefined)),
+    ];
+    this.text.content = new StyledText(out);
+  }
+}
+
+/** The tab's right padding cell: a dot for news or unsaved edits, else blank. */
+function mark(m: Label["mark"]): TextChunk {
+  return m ? fg(m === "news" ? THEME.badge : THEME.warn)(chunk("•")) : chunk(" ");
 }
 
 /** Right end of a bar: `(unsaved changes)`, the file name, and the mode badge, each optional. */

@@ -19,7 +19,8 @@ import { basename, dirname, join } from "node:path";
 import { SGR, strip } from "../core/sgr.ts";
 import { styled } from "./styled.ts";
 import type { Overlay } from "./overlay.ts";
-import { Crumb, Dropdown, MenuBar, StatusBar } from "./chrome.ts";
+import { Crumb, Dropdown, MenuBar, StatusBar, Strip } from "./chrome.ts";
+import { names } from "../core/tabs.ts";
 import { Help } from "./help.ts";
 import { Palette } from "./palette.ts";
 import { Modal } from "./modal.ts";
@@ -142,6 +143,8 @@ export class TuiShell {
   /** Clears a transient status badge after `AGAIN` ms. */
   private fade: ReturnType<typeof setTimeout> | null = null;
   private readonly bar: MenuBar;
+  /** Tab names under the menu bar, from two tabs on. */
+  private readonly strip: Strip;
   private readonly crumb: Crumb;
   private readonly text: TextRenderable;
   private readonly status: StatusBar;
@@ -193,6 +196,17 @@ export class TuiShell {
       hover: (i) => this.cur >= 0 && this.cur !== i && this.menuOpen(i),
       toggle: (i) => this.outside() || (this.cur === i ? this.close() : this.menuOpen(i)),
     });
+    this.strip = new Strip(renderer, {
+      pick: (i) => {
+        if (this.overlay) {
+          if (!this.outside()) this.close();
+          return;
+        }
+        if (i >= 0 && this.tabs[i] !== this.tab) {
+          this.show(this.tabs[i]!);
+        }
+      },
+    });
     this.crumb = new Crumb(renderer);
     this.crumb.node.onMouseUp = () => this.run("outline");
     this.text = new TextRenderable(renderer, {
@@ -211,7 +225,13 @@ export class TuiShell {
     });
     this.status = new StatusBar(renderer, { click: () => this.outside() || this.close() });
     renderer.root.flexDirection = "column";
-    for (const n of [this.bar.node, this.crumb.node, this.text, this.status.node]) {
+    for (const n of [
+      this.bar.node,
+      this.strip.node,
+      this.crumb.node,
+      this.text,
+      this.status.node,
+    ]) {
       renderer.root.add(n);
     }
     renderer.useMouse = true;
@@ -305,7 +325,7 @@ export class TuiShell {
     if (tab.glow) {
       tab.glow = { ...tab.glow, at: Date.now() };
     }
-    this.draw(undefined, true);
+    this.draw(tab.gone ? "FILE DELETED" : tab.stale ? "FILE CHANGED ON DISK" : undefined, true);
   }
 
   /** Close `tab`: stop its watchers and log `quit`; the most recently used one comes to the front. */
@@ -349,7 +369,8 @@ export class TuiShell {
 
   private fit(tab = this.tab): Viewport {
     const width = this.renderer.width || 80;
-    const header = Number(this.on.viewCrumb) + Number(this.on.viewBar);
+    const header =
+      Number(this.on.viewCrumb) + Number(this.on.viewBar) + Number(this.tabs.length > 1);
     const height = Math.max(1, (this.renderer.height || 24) - header - FOOTER);
     return {
       ...createViewport(tab.view.offset, tab.view.cursor, width, height, Number(this.prefs.margin)),
@@ -680,6 +701,7 @@ export class TuiShell {
     this.shine(ids, tab);
     if (tab !== this.tab) {
       tab.news ||= diff.length > 0;
+      this.tabbed();
       return;
     }
     if (diff.length === 0) {
@@ -709,7 +731,10 @@ export class TuiShell {
       if (!tab.gone) {
         tab.gone = true;
         tab.news = !front;
-        this.draw(front ? "FILE DELETED" : undefined);
+        this.tabbed();
+        if (front) {
+          this.draw("FILE DELETED");
+        }
       }
       return;
     }
@@ -721,6 +746,8 @@ export class TuiShell {
     }
     if ((front && this.overlay) || tab.dirty) {
       tab.stale = true;
+      tab.news = !front;
+      this.tabbed();
       if (front) {
         this.draw("FILE CHANGED ON DISK");
       }
@@ -746,6 +773,7 @@ export class TuiShell {
     }
     tab.view = { ...this.fit(tab), cursor: line };
     tab.news = !front;
+    this.tabbed();
     if (front) {
       this.draw("RELOADED", true);
     }
@@ -954,10 +982,12 @@ export class TuiShell {
     );
     // `Status > Badge corner` picks its corner; file name + edit state take the other one.
     const top = this.prefs.status === "top";
+    // With the strip showing, the file name is there.
     const name = {
       state: this.tab.dirty ? "(unsaved changes)" : "",
-      file: basename(this.tab.file),
+      file: this.tabs.length > 1 ? "" : basename(this.tab.file),
     };
+    this.tabbed();
     this.bar.tail.set(top ? { badge: mode } : name);
     this.status.tail.set(top ? name : { badge: mode });
     this.renderer.requestRender();
@@ -968,6 +998,20 @@ export class TuiShell {
       this.count !== null || mode === "VIEW" || mode === "UNSAVED"
         ? null
         : setTimeout(() => this.draw(), AGAIN);
+  }
+
+  /** Draw the strip: shown from two tabs on, each tab with its mark. */
+  private tabbed(): void {
+    this.strip.node.visible = this.tabs.length > 1;
+    const list = names(this.tabs.map((t) => t.file));
+    this.strip.set(
+      this.tabs.map((t, i) => ({
+        name: list[i]!,
+        mark: t.news ? "news" : t.dirty ? "dirty" : undefined,
+      })),
+      this.tabs.indexOf(this.tab),
+    );
+    this.renderer.requestRender();
   }
 
   /** Line of an unseen comment, or undefined once it is archived or gone. */
@@ -1554,9 +1598,10 @@ export class TuiShell {
         this.draw(undefined, true);
         return;
       case "quit": {
-        const n = this.tabs.filter((t) => t.dirty).length;
-        if (n && !this.twice(id)) {
-          const where = n === 1 && this.tab.dirty ? "" : ` in ${n} ${n === 1 ? "tab" : "tabs"}`;
+        const dirty = this.tabs.filter((t) => t.dirty).length;
+        if (dirty && !this.twice(id)) {
+          const where =
+            dirty === 1 && this.tab.dirty ? "" : ` in ${dirty} ${dirty === 1 ? "tab" : "tabs"}`;
           this.draw(
             `Press ${hint(this.chord) || "^c"} again to exit with unsaved changes${where}  ^s to save`,
           );

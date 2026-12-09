@@ -95,9 +95,10 @@ Two commits: the move, then the feature.
 - Tests, `test/tui.test.ts` (PTY)
   - A click on the second name brings that file to the front.
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] No tab changes its column when a mark appears (asserted in the `write:` test).
-  - [ ] Screens at 80x24 with 1, 3 and 12 tabs saved under `.github/specs/tabs/` for the owner.
+  - [x] All tests above pass.
+    - The click test went to `test/tabs.test.ts` (`real` with an SGR click), with the others.
+  - [x] No tab changes its column when a mark appears (asserted in the `write:` test).
+  - [x] Screens at 80x24 with 1, 3 and 12 tabs saved under `research/tabs/shots/` (git-ignored, as the build brief asked) for the owner.
 - Changeset: "A strip of tab names under the menu bar; a dot marks a tab that changed in the background or has unsaved edits."
 
 ## Slice 3: the opener
@@ -165,3 +166,4 @@ Two commits: the move, then the feature.
 | slice | commits | result |
 |---|---|---|
 | 1 | `8ae6208` refactor(tui): what belongs to the file lives in a Tab; feat(tui): several files open as tabs | 405 of 405 tests; start-up at 80x24, median of 5: 1 file 167 ms, 50 copies of `sentences.md` 193 ms |
+| 2 | feat(tui): a strip of tab names under the menu bar | 415 of 415 tests |
