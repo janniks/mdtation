@@ -206,7 +206,7 @@ describe("the opener's rows", () => {
       list.map((c) => c.group),
       ["Tabs", "Tabs", "Files", "Files", "Files", "Files", "Files"],
     );
-    assert.deepEqual(list[0]!.keys, ["3"]);
+    assert.deepEqual(list[0]!.keys, []);
     assert.equal(list[0]!.id, "tab:3");
     assert.equal(list.at(-1)!.id, "file:b.md");
   });
@@ -276,10 +276,7 @@ describe("the opener", () => {
     assert.equal(open[1], " a.md  notes.md   +");
     assert.equal(open[2], " notes.md");
     const tabs = await real(dir, 80, 24, ["keys:O", "keys:no\r", "keys:O"], ["home/a.md"]);
-    assert.deepEqual(box(tabs).slice(2, 4), [
-      " Tabs",
-      "  a.md                                                 1",
-    ]);
+    assert.deepEqual(box(tabs).slice(2, 4), [" Tabs", "  a.md"]);
     const back = await real(dir, 80, 24, ["keys:O", "keys:no\r", "keys:O\r"], ["home/a.md"]);
     assert.equal(back[2], " a.md");
     const forth = await real(

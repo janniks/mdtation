@@ -75,7 +75,7 @@ export function rows(
       id: `tab:${x.place}`,
       title: x.name,
       category: "Open",
-      keys: [String(x.place)],
+      keys: [],
       group: "Tabs",
       marks: hit.at,
     })),

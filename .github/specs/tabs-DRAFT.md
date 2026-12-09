@@ -80,8 +80,8 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
 │type a file name…                                         │
 │──────────────────────────────────────────────────────────│
 │ Tabs                                                     │
-│  tour.md                                              1  │
-│  counts.md                                            3  │
+│  tour.md                                                 │
+│  counts.md                                               │
 │ Files  ~/code/mdtation/.github/specs                     │
 │  ../                                                     │
 │  search/                                                 │
@@ -96,7 +96,7 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
 - The box keeps one height, so it is never thin and never resizes while typing; spare rows sit under the list (the owner's request, 2026-12-09).
   - Two thirds of the screen, at least 16 rows (12 list rows), at most the screen less 4: 16 rows at 80x24, 26 at 120x40, 8 at 80x12.
   - The command palette (`:`) is the same box, so it keeps the same height; the outline, settings and the other lists keep fitting their rows.
-- Tabs: every tab but the front one, most recently used first; the hint at the right is its place in the strip, which teaches `3t`.
+- Tabs: every tab but the front one, most recently used first; names only (the owner dropped the place numbers on 2026-12-09 as noise; `3t` still works).
   - The first row is selected, so `O` then Enter flips between the last two tabs.
 - Files: the directory of the front tab, named in the heading; folders first (with `/`), then `.md`, `.mdx`, `.markdown` by name; dot files and files already open are left out.
 - A heading with no rows under it is not drawn.
@@ -108,8 +108,8 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
 │sc                                                        │
 │──────────────────────────────────────────────────────────│
 │ Tabs                                                     │
-│  scroll.md                                            7  │
-│  search.md                                            3  │
+│  scroll.md                                               │
+│  search.md                                               │
 │ Files  ~/code/mdtation/.github/specs                     │
 │  search/                                                 │
 └──────────────────────────────────────────────────────────┘
