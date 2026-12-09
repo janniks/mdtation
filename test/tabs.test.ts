@@ -487,3 +487,18 @@ describe(":d on unsaved edits", () => {
     assert.ok(!twice.some((r) => r.includes("a.md")), twice.slice(0, 3).join("\n"));
   });
 });
+
+describe("a strip narrower than a tab", () => {
+  test("the front tab still shows, its name cut", { skip: !usable }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mdt-narrow-"));
+    const files = ["a-rather-long-file-name-one.md", "a-rather-long-file-name-two.md"].map((f) => {
+      writeFileSync(join(dir, f), `# ${f}\n`);
+      return join(dir, f);
+    });
+    for (const cols of [34, 35]) {
+      const rows = await real(files, cols, 24, ["keys:t"]);
+      assert.match(rows[1]!, /^ ‹1 {2}a-rather-long-file-n\S*…/, `${cols}: ${rows[1]}`);
+      assert.match(rows[1]!, / \+$/);
+    }
+  });
+});

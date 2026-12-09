@@ -9,6 +9,7 @@ import type { Overlay } from "./overlay.ts";
 import { prefix, step, type Menu, type Spec, width } from "../core/menu.ts";
 import { displayWidth, pad } from "../core/unicode.ts";
 import { span } from "../core/tabs.ts";
+import { cut as clip } from "../core/renderer.ts";
 import { chunk } from "./styled.ts";
 
 import { THEME } from "../core/theme.ts";
@@ -240,13 +241,15 @@ export class Strip {
     this.node.add(this.text);
   }
 
-  set(tabs: readonly Label[], front: number): void {
+  set(labels: readonly Label[], front: number): void {
     const cols = this.renderer.width;
+    // The `+` takes one blank cell and its slab after the last tab.
+    const over = labels.reduce((n, t) => n + displayWidth(t.name) + 2, 0) + 1 + PLUS.length > cols;
+    const room = over ? cols - ENDS * 2 - PLUS.length : cols;
+    // A name wider than the whole window is cut to it, so the front tab always shows.
+    const tabs = labels.map((t) => ({ ...t, name: clip(t.name, Math.max(1, room - 2)) }));
     const widths = tabs.map((t) => displayWidth(t.name) + 2);
     const total = (a: number, b: number) => widths.slice(a, b).reduce((x, y) => x + y, 0);
-    // The `+` takes one blank cell and its slab after the last tab.
-    const over = total(0, tabs.length) + 1 + PLUS.length > cols;
-    const room = over ? cols - ENDS * 2 - PLUS.length : cols;
     const from = (this.from = span(widths, front, this.from, room));
     const fit = widths.findIndex((_, i) => i >= from && total(from, i + 1) > room);
     const to = fit < 0 ? tabs.length : fit;
