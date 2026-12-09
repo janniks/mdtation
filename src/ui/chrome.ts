@@ -220,7 +220,7 @@ export class Strip {
 
   constructor(
     private readonly renderer: CliRenderer,
-    on: { pick(i: number): void },
+    on: { pick(i?: number): void },
   ) {
     this.node = new BoxRenderable(renderer, {
       id: "strip",
@@ -229,7 +229,7 @@ export class Strip {
       backgroundColor: THEME.bar,
       onMouseUp: (e: MouseEvent) => {
         const i = this.cells[e.x - this.node.x];
-        if (i !== undefined) on.pick(i);
+        on.pick(i);
       },
     });
     this.text = new TextRenderable(renderer, {

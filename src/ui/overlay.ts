@@ -13,6 +13,8 @@ export interface Overlay {
   key(e: KeyEvent): boolean;
   /** A click outside the overlay. Return true to close; the click never reaches the body either way. */
   away?(): boolean;
+  /** Close as escape does, undoing what the overlay previewed; without it the shell just closes. */
+  cancel?(): void;
   /** Re-fit to the terminal after a resize. */
   place?(): void;
   /** Called by the shell after the node is removed. Optional cleanup. */

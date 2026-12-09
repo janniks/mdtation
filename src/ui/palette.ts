@@ -232,6 +232,10 @@ export class Palette implements Overlay {
     center(this.node, this.renderer);
   }
 
+  cancel(): void {
+    this.close();
+  }
+
   key(e: KeyEvent): boolean {
     if (e.name === "escape") {
       e.preventDefault();

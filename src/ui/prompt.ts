@@ -77,6 +77,10 @@ export class Prompt implements Overlay {
     }
   }
 
+  cancel(): void {
+    this.opts.close();
+  }
+
   key(e: KeyEvent): boolean {
     if (e.name === "escape") {
       e.preventDefault();

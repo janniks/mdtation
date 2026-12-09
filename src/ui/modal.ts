@@ -109,7 +109,7 @@ export class Modal implements Overlay {
     }
   }
 
-  private cancel(): void {
+  cancel(): void {
     this.opts.close();
   }
 

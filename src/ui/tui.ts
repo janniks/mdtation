@@ -212,12 +212,26 @@ export class TuiShell {
     this.tab.view = clampViewport(this.fit(), this.tab.doc.lines.length);
     this.bar = new MenuBar(renderer, this.spec, {
       hover: (i) => this.cur >= 0 && this.cur !== i && this.menuOpen(i),
-      toggle: (i) => this.outside() || (this.cur === i ? this.close() : this.menuOpen(i)),
+      toggle: (i) => {
+        if (this.outside()) {
+          return;
+        }
+        if (this.cur === i) {
+          this.close();
+          return;
+        }
+        // A menu replaces a popup the way escape would close it.
+        if (this.overlay && !(this.overlay instanceof Dropdown)) this.dismiss();
+        this.menuOpen(i);
+      },
     });
     this.strip = new Strip(renderer, {
       pick: (i) => {
         if (this.overlay) {
-          if (!this.outside()) this.close();
+          if (!this.outside()) this.dismiss();
+          return;
+        }
+        if (i === undefined) {
           return;
         }
         if (i < 0) {
@@ -245,7 +259,7 @@ export class TuiShell {
       onMouseScroll: (e) => this.wheel(e),
       onMouseDown: (e) => this.click(e),
     });
-    this.status = new StatusBar(renderer, { click: () => this.outside() || this.close() });
+    this.status = new StatusBar(renderer, { click: () => this.outside() || this.dismiss() });
     renderer.root.flexDirection = "column";
     for (const n of [
       this.bar.node,
@@ -695,9 +709,18 @@ export class TuiShell {
       return false;
     }
     if (this.overlay.away()) {
-      this.close();
+      this.dismiss();
     }
     return true;
+  }
+
+  /** Close the overlay as escape does, so what it previewed is undone. */
+  private dismiss(): void {
+    if (this.overlay?.cancel) {
+      this.overlay.cancel();
+      return;
+    }
+    this.close();
   }
 
   private click(e: MouseEvent): void {

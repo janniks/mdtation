@@ -479,6 +479,32 @@ describe("a click on the strip starts the next tab fresh", () => {
   });
 });
 
+describe("a click on the strip with the outline open", () => {
+  const down = "keys:\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B";
+
+  test("on empty space closes it, the page back where it was", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, ["keys:o", down, at(70)]);
+    assert.ok(!rows.some((r) => r.includes("─ Outline ─")));
+    assert.match(rows[23]!, /^ Ln 6\/53 /);
+  });
+
+  test("on a tab closes it as escape does", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, ["keys:o", down, at(3)]);
+    assert.ok(!rows.some((r) => r.includes("─ Outline ─")));
+    // Where the page was when the outline opened, as escape leaves it.
+    assert.match(rows[23]!, /^ Ln 6\/53 /);
+  });
+
+  test("the status bar and the menu close it as escape does too", { skip: !usable }, async () => {
+    const bar = await real(two, 80, 24, ["keys:o", down, "keys:\x1b[<0;40;24M\x1b[<0;40;24m"]);
+    assert.ok(!bar.some((r) => r.includes("─ Outline ─")));
+    assert.match(bar[23]!, /^ Ln 6\/53 /);
+    const menu = await real(two, 80, 24, ["keys:o", down, "keys:\x1b[<0;3;1M\x1b[<0;3;1m"]);
+    assert.ok(!menu.some((r) => r.includes("─ Outline ─")));
+    assert.match(menu[23]!, /^ Ln 6\/53 /);
+  });
+});
+
 describe(":d on unsaved edits", () => {
   test("names x, and a second :d closes", { skip: !usable }, async () => {
     const once = await real(tasks(), 80, 24, [tick, "keys::d\r"]);
