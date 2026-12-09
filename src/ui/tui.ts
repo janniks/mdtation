@@ -98,6 +98,8 @@ import {
 const FOOTER = 1;
 /** Window for the second quit on unsaved changes (Claude Code uses the same 2 s). */
 const AGAIN = 2000;
+/** How long the opener's query must rest before a folder typed into it is walked, in ms. */
+const REST = 150;
 /** A change on disk glows: these ms to come up, to stay, and to fade, redrawn every `FRAME` ms. */
 const GLOW = [200, 500, 1300] as const;
 /** How long the new-comment notice shows when it is set to go by itself. */
@@ -395,19 +397,43 @@ export class TuiShell {
    * Enter on a folder reopens with its path typed, so the list walks into it. */
   private opener(query = "", base = this.tab.file ? dirname(this.tab.file) : this.dir): void {
     // Per folder, read once while the opener is open: its own entries at once, the files deeper
-    // down when the walk returns (the list then fills in, the selected row kept).
+    // down when the walk returns (the list then fills in, the selected row kept). The own entries
+    // are what is on disk, ignored or not, so browsing reaches any file; only the walk follows
+    // `.gitignore`. The first folder walks at once; one typed later waits for the typing to rest,
+    // so `/Users/x/` does not walk `/` and `/Users/` on the way.
     const seen = new Map<string, { own: string[]; found: Found }>();
+    let wait: { at: string; timer: ReturnType<typeof setTimeout> } | undefined;
+    let now = "";
     let full = false;
     const list = (q: string) => {
       const { dir } = cut(q);
       const at = resolve(base, dir.replace(/^~\//, `${homedir()}/`));
+      now = at;
       if (!seen.has(at)) {
         const entry = { own: this.listing(at), found: { files: [] as string[], full: false } };
         seen.set(at, entry);
-        deep(at).then((found) => {
-          entry.found = found;
-          if (this.overlay === popup) popup.redo();
-        });
+        const go = () =>
+          deep(at).then((found) => {
+            entry.found = found;
+            // A walk that comes back after the opener closed, or moved to another folder, shows nothing.
+            if (this.overlay === popup && now === at) popup.redo();
+          });
+        if (wait) {
+          clearTimeout(wait.timer);
+          seen.delete(wait.at);
+        }
+        wait = undefined;
+        if (seen.size === 1) {
+          go();
+        } else {
+          wait = {
+            at,
+            timer: setTimeout(() => {
+              wait = undefined;
+              go();
+            }, REST),
+          };
+        }
       }
       const { own, found } = seen.get(at)!;
       full = found.full;

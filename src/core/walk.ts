@@ -25,16 +25,27 @@ export async function deep(root: string, cap = 5000): Promise<Found> {
 }
 
 /** Tracked and untracked files that are not ignored, or undefined outside a work tree. A repo's
- * own config must run nothing: `core.fsmonitor` names a program git would start, so it is off. */
+ * own config must run nothing: `core.fsmonitor` names a program git would start, so it is off.
+ * `-t` tags each path; a tracked file deleted from disk comes twice, once tagged `R`, and is left out. */
 function git(root: string): Promise<string[] | undefined> {
-  const args = ["-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"];
-  args.push("--", "*.md", "*.mdx", "*.markdown");
+  const args = ["-c", "core.fsmonitor=false", "ls-files", "-cdot", "--exclude-standard", "-z"];
+  args.push("--", ":(icase)*.md", ":(icase)*.mdx", ":(icase)*.markdown");
   return new Promise((done) => {
     let out = "";
     const child = spawn("git", args, { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
-    child.stdout.on("data", (d) => (out += d));
+    // Decode across chunks: a name's bytes may arrive split.
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => (out += d));
     child.on("error", () => done(undefined));
-    child.on("close", (code) => done(code === 0 ? out.split("\0").filter(Boolean) : undefined));
+    child.on("close", (code) => {
+      const list = out.split("\0").filter(Boolean);
+      const gone = new Set(list.filter((l) => l.startsWith("R ")).map((l) => l.slice(2)));
+      done(
+        code === 0
+          ? [...new Set(list.map((l) => l.slice(2)))].filter((f) => !gone.has(f))
+          : undefined,
+      );
+    });
   });
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
@@ -58,6 +58,25 @@ describe("the files under a folder", () => {
     execFileSync("git", ["config", "core.fsmonitor", join(dir, "hook.sh")], { cwd: dir });
     assert.deepEqual((await deep(dir)).files, ["a.md"]);
     assert.equal(existsSync(mark), false);
+  });
+
+  test("git: any case of .md, no deleted files, names whole", { skip: !has }, async () => {
+    const names = Array.from(
+      { length: 2000 },
+      (_, i) => `${"ä".repeat(30)}${String(i).padStart(5, "0")}.md`,
+    );
+    const dir = tree(["a.md", "b.md", "docs/README.MD", ...names]);
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "a.md", "b.md"], { cwd: dir });
+    rmSync(join(dir, "a.md"));
+    const { files } = await deep(dir);
+    assert.ok(files.includes("docs/README.MD"));
+    assert.ok(!files.includes("a.md"));
+    assert.ok(files.includes("b.md"));
+    assert.deepEqual(
+      files.filter((f) => f.startsWith("ä")),
+      names,
+    );
   });
 
   test("elsewhere, a walk that skips dot folders and node_modules", async () => {

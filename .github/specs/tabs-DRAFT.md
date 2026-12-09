@@ -138,6 +138,9 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
   - The folder part is `THEME.muted`, the name `THEME.text`; matched letters are bold in both.
   - With no query: `../`, the folder's own folders and files, then the files deeper down by path.
 - In a git work tree, `git ls-files -co --exclude-standard` lists them, with git's own ignore rules; elsewhere, or when git fails, a walk that skips dot folders and `node_modules` and reads no ignore files.
+  - git runs with `-c core.fsmonitor=false`, so a repo's own config starts no program; `:(icase)` pathspecs match `.MD` as the walk does; a tracked file deleted from disk is left out.
+  - The folder's own rows are what is on disk, ignored or not, so browsing reaches any file; only the deeper search follows `.gitignore`.
+  - A folder typed into the query is walked once the typing rests (150 ms), so `/Users/x/` does not walk `/` on the way; a walk that returns after the opener closed or moved on shows nothing.
   - Both run in the background: the folder's own entries show at once, the deeper files fill in under them when the list returns, the selected row kept.
   - Shallow files first, at most 5000; past that, a muted `first 5000 files` under the list.
   - Measured (Linux VM, median of 5): this repo 65 files in 6 ms with git, where the plain walk reaches the 5000 cap in 42 ms (mostly git-ignored `research/`); a 20,000-file git tree (15,000 markdown) 84 ms; the plain walk on it 27 ms to the cap. Ranking 5000 paths takes 2 to 3 ms a key.
