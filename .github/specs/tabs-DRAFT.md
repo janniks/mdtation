@@ -93,6 +93,9 @@ The `‾` row is not on screen: it marks the cells that carry the front tab's sl
 ```
 
 - The existing palette box (`src/ui/palette.ts`), plus a dim heading row where the group changes.
+- The box keeps one height, so it is never thin and never resizes while typing; spare rows sit under the list (the owner's request, 2026-12-09).
+  - Two thirds of the screen, at least 16 rows (12 list rows), at most the screen less 4: 16 rows at 80x24, 26 at 120x40, 8 at 80x12.
+  - The command palette (`:`) is the same box, so it keeps the same height; the outline, settings and the other lists keep fitting their rows.
 - Tabs: every tab but the front one, most recently used first; the hint at the right is its place in the strip, which teaches `3t`.
   - The first row is selected, so `O` then Enter flips between the last two tabs.
 - Files: the directory of the front tab, named in the heading; folders first (with `/`), then `.md`, `.mdx`, `.markdown` by name; dot files and files already open are left out.

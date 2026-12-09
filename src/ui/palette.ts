@@ -58,6 +58,9 @@ export class Palette implements Overlay {
       heads?: boolean;
       /** Widest the popup may grow, in columns. */
       width?: number;
+      /** Keep one height whatever the rows: two thirds of the screen, at least 12 list rows,
+       * at most the screen less 4; typing never resizes it, spare rows sit under the list. */
+      tall?: boolean;
     } = {},
   ) {
     this.renderer = renderer;
@@ -71,7 +74,10 @@ export class Palette implements Overlay {
     this.hits = this.find(opts.query ?? "");
     this.sel = this.first(opts.query ?? "");
     this.inner = Math.min(opts.width ?? 48, Math.max(24, renderer.width - 4));
-    this.max = Math.max(1, Math.min(this.lines().length, renderer.height - 5));
+    const rows = renderer.height;
+    this.max = opts.tall
+      ? Math.max(1, Math.min(rows - 4, Math.max(16, Math.floor((rows * 2) / 3))) - 4)
+      : Math.max(1, Math.min(this.lines().length, rows - 5));
     const height = this.max + 4 + (this.stay ? 1 : 0);
     this.node = new BoxRenderable(renderer, {
       position: "absolute",

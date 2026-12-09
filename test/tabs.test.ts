@@ -256,6 +256,10 @@ const box = (rows: string[]) =>
     .map((r) => r.split("│")[1]!.trimEnd())
     .filter(Boolean);
 
+/** The popup's height, borders included. */
+const tall = (rows: string[]) =>
+  rows.findIndex((r) => r.includes("└")) - rows.findIndex((r) => r.includes("┌")) + 1;
+
 describe("the opener", () => {
   test("O lists the files next to the page", { skip: !usable }, async () => {
     const rows = await real(folder(), 80, 24, ["keys:O"], ["home/a.md"]);
@@ -312,6 +316,19 @@ describe("the opener", () => {
     assert.equal(one[1], " a.md");
     assert.match(one[0]!, /a\.md$/);
   });
+
+  test(
+    "the box keeps one height, whatever the rows and the screen allows",
+    { skip: !usable },
+    async () => {
+      const dir = folder();
+      for (const keys of [["keys:O"], ["keys:O", "keys:no"], ["keys:O", "keys:zzz"], ["keys::"]]) {
+        assert.equal(tall(await real(dir, 80, 24, keys, ["home/a.md"])), 16, keys.join(" "));
+      }
+      assert.equal(tall(await real(dir, 120, 40, ["keys:O"], ["home/a.md"])), 26);
+      assert.equal(tall(await real(dir, 80, 12, ["keys:O"], ["home/a.md"])), 8);
+    },
+  );
 
   test("the command palette has no headings", { skip: !usable }, async () => {
     const list = box(await real("test/tour.md", 80, 24, ["keys::"]));

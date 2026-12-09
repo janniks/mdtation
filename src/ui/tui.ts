@@ -409,6 +409,7 @@ export class TuiShell {
           width: 58,
           query,
           heads: true,
+          tall: true,
           rank: (q) => list(q).list,
           sel: (q) => list(q).sel,
         },
@@ -1431,6 +1432,7 @@ export class TuiShell {
         {
           items,
           hint: tip,
+          tall: true,
           rank: (q) => [numbered(q) ?? named(q) ?? filter(items(), q)].flat(),
         },
       ),
