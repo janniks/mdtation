@@ -21,7 +21,7 @@ import { styled } from "./styled.ts";
 import type { Overlay } from "./overlay.ts";
 import { Crumb, Dropdown, MenuBar, StatusBar, Strip } from "./chrome.ts";
 import { cut, names, rows as opened, tilde } from "../core/tabs.ts";
-import { deep, type Found } from "../core/walk.ts";
+import { deep, MD, type Found } from "../core/walk.ts";
 import { Help } from "./help.ts";
 import { Palette } from "./palette.ts";
 import { Modal } from "./modal.ts";
@@ -327,22 +327,6 @@ export class TuiShell {
   /** The last query, kept after the highlight is cleared so `n` lights it again. */
   private query?: string;
 
-  get vp(): Viewport {
-    return this.tab.view;
-  }
-
-  get doc(): Document {
-    return this.tab.doc;
-  }
-
-  get store(): CommentStore {
-    return this.tab.store;
-  }
-
-  get dirty(): boolean {
-    return this.tab.dirty;
-  }
-
   /** Sweep, watch and log `open` for a tab that just opened. */
   private start(tab: Tab): void {
     if (tab.file && tab.store.sweep(TTL[this.prefs.purge] ?? Infinity)) {
@@ -528,7 +512,7 @@ export class TuiShell {
       return [
         "../",
         ...readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-          const md = (e.isFile() || e.isSymbolicLink()) && /\.(md|mdx|markdown)$/i.test(e.name);
+          const md = (e.isFile() || e.isSymbolicLink()) && MD.test(e.name);
           const open = this.tabs.some((t) => t.file === join(dir, e.name));
           return e.name.startsWith(".") || open || !(md || e.isDirectory())
             ? []
@@ -1225,6 +1209,10 @@ export class TuiShell {
   /** Draw the strip: shown from two tabs on, each tab with its mark. */
   private tabbed(): void {
     this.strip.node.visible = this.tabs.length > 1;
+    if (!this.strip.node.visible) {
+      this.renderer.requestRender();
+      return;
+    }
     const list = names(this.tabs.map((t) => t.file));
     this.strip.set(
       this.tabs.map((t, i) => ({

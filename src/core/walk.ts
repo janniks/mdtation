@@ -7,7 +7,8 @@ import { spawn } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
-const MD = /\.(md|mdx|markdown)$/i;
+/** A markdown file name, any case; the opener lists these. */
+export const MD = /\.(md|mdx|markdown)$/i;
 
 const depth = (f: string) => f.split("/").length;
 

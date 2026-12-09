@@ -297,7 +297,7 @@ const tall = (rows: string[]) =>
 
 describe("the opener", () => {
   test("O lists the files next to the page", { skip: !usable }, async () => {
-    const rows = await real(folder(), 80, 24, ["keys:O"], ["home/a.md"]);
+    const rows = await real(folder(), 80, 24, ["keys:O", "until:sub/c.md"], ["home/a.md"]);
     assert.ok(rows.some((r) => r.includes("─ Open ─")));
     const list = box(rows);
     assert.ok(list.some((r) => r.startsWith(" Files  ")));
@@ -315,10 +315,16 @@ describe("the opener", () => {
 
   test("a query finds files deeper down", { skip: !usable }, async () => {
     const dir = folder();
-    const rows = await real(dir, 80, 24, ["keys:O", "keys:spsea"], ["home/a.md"]);
+    const rows = await real(dir, 80, 24, ["keys:O", "until:sub/c.md", "keys:spsea"], ["home/a.md"]);
     assert.match(box(rows)[2]!, /^ Files  /);
     assert.deepEqual(box(rows).slice(3), ["  docs/specs/search.md"]);
-    const open = await real(dir, 80, 24, ["keys:O", "keys:spsea\r"], ["home/a.md"]);
+    const open = await real(
+      dir,
+      80,
+      24,
+      ["keys:O", "until:sub/c.md", "keys:spsea\r"],
+      ["home/a.md"],
+    );
     assert.equal(open[1], " a.md  search.md   +");
   });
 
@@ -521,6 +527,32 @@ describe("a click on the strip with the outline open", () => {
     const menu = await real(two, 80, 24, ["keys:o", down, "keys:\x1b[<0;3;1M\x1b[<0;3;1m"]);
     assert.ok(!menu.some((r) => r.includes("─ Outline ─")));
     assert.match(menu[23]!, /^ Ln 6\/53 /);
+  });
+});
+
+describe("unsaved edits and a file gone", () => {
+  test("x asks first, a second x closes", { skip: !usable }, async () => {
+    const once = await real(tasks(), 80, 24, [tick, "keys:x"]);
+    assert.match(once[23]!, /UNSAVED {2}x again to close/);
+    assert.match(once[1]!, /a\.md•/);
+    const twice = await real(tasks(), 80, 24, [tick, "keys:x", "keys:x"]);
+    assert.ok(!twice.some((r) => r.includes("a.md")), twice.slice(0, 3).join("\n"));
+  });
+
+  test("q counts the tabs with unsaved edits", { skip: !usable }, async () => {
+    const both = await real(tasks(), 80, 24, [tick, "keys:t", tick, "keys:q"]);
+    assert.match(both[23]!, /again to exit with unsaved changes in 2 tabs/);
+    const back = await real(tasks(), 80, 24, [tick, "keys:t", "keys:q"]);
+    assert.match(back[23]!, /again to exit with unsaved changes in 1 tab {2}/);
+  });
+
+  test("a deleted file keeps its tab and says so", { skip: !usable }, async () => {
+    const front = await real(tasks(), 80, 24, ["rm:"]);
+    assert.match(front[23]!, /FILE DELETED/);
+    assert.match(front[3]!, /alpha task/);
+    const back = await real(tasks(), 80, 24, ["keys:t", "rm:", "keys:t"]);
+    assert.match(back[23]!, /FILE DELETED/);
+    assert.match(back[3]!, /alpha task/);
   });
 });
 
