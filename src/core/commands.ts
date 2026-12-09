@@ -35,6 +35,7 @@ export interface Command {
 export const COMMANDS = [
   { id: "save", title: "Save", category: "File", keys: ["ctrl+s"] },
   { id: "reload", title: "Reload", category: "File", keys: [] },
+  { id: "open", title: "Open file", category: "File", keys: ["shift+o"], group: "Tabs" },
   { id: "nextTab", title: "Next tab", category: "File", keys: ["t"], group: "Tabs" },
   { id: "prevTab", title: "Previous tab", category: "File", keys: ["shift+t"], group: "Tabs" },
   { id: "close", title: "Close tab", category: "File", keys: ["x"], group: "Tabs" },
@@ -240,6 +241,7 @@ export const HANDLERS: { readonly [K in CommandId]: CmdHandler } = {
   quit: () => ({ quit: true }),
   save: () => ({}),
   reload: () => ({}),
+  open: () => ({}),
   nextTab: () => ({}),
   prevTab: () => ({}),
   close: () => ({}),

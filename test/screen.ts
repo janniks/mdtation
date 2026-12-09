@@ -1,7 +1,7 @@
 /**
  * The final screen of a raw pty capture, for tests. A tiny terminal: it follows cursor moves
  * (CUP, the only one OpenTUI's frame writer uses, plus the relative ones), erase and plain text,
- * and drops every other escape. Wide characters count as one cell, so keep test text ASCII.
+ * and drops every other escape, intermediate bytes included (the cursor style `ESC [ 1 SP q`). Wide characters count as one cell, so keep test text ASCII.
  */
 export function screen(raw: string, rows: number, cols: number): string[] {
   const grid = Array.from({ length: rows }, () => Array<string>(cols).fill(" "));
@@ -9,7 +9,7 @@ export function screen(raw: string, rows: number, cols: number): string[] {
   let c = 0;
   const tok =
     // oxlint-disable-next-line no-control-regex -- escapes are the point here
-    /\u001b\[([0-9;?>=$]*)([@-~])|\u001b[\]P_^][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b.|[^\u001b]/gsu;
+    /\u001b\[([0-9;?>=$]*)[ -/]*([@-~])|\u001b[\]P_^][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b.|[^\u001b]/gsu;
   for (const m of raw.matchAll(tok)) {
     if (m[2]) {
       const n = m[1]!.split(";").map((x) => Number(x) || 0);

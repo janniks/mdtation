@@ -12,15 +12,15 @@ import { FRAME, THEME, ease, mix } from "../core/theme.ts";
 import { createCliRenderer, TextRenderable } from "@opentui/core";
 import type { CliRenderer, KeyEvent, MouseEvent, Selection } from "@opentui/core";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { SGR, strip } from "../core/sgr.ts";
 import { styled } from "./styled.ts";
 import type { Overlay } from "./overlay.ts";
 import { Crumb, Dropdown, MenuBar, StatusBar, Strip } from "./chrome.ts";
-import { names } from "../core/tabs.ts";
+import { cut, names, rows as opened } from "../core/tabs.ts";
 import { Help } from "./help.ts";
 import { Palette } from "./palette.ts";
 import { Modal } from "./modal.ts";
@@ -151,8 +151,13 @@ export class TuiShell {
   /** Index of the open menu, or null. */
   private cur = -1;
 
-  constructor(renderer: CliRenderer, pages: readonly Page[]) {
+  /** Where the opener looks while the front page has no file. */
+  private readonly dir: string;
+
+  /** A tab per page, the first in front; with `dir`, the opener starts open on it. */
+  constructor(renderer: CliRenderer, pages: readonly Page[], dir?: string) {
     this.renderer = renderer;
+    this.dir = dir ?? process.cwd();
     renderer.setBackgroundColor(THEME.page);
     this.tabs = pages.map((p) => make(p.file, p.doc, p.store));
     this.tab = this.tabs[0]!;
@@ -202,7 +207,11 @@ export class TuiShell {
           if (!this.outside()) this.close();
           return;
         }
-        if (i >= 0 && this.tabs[i] !== this.tab) {
+        if (i < 0) {
+          this.opener();
+          return;
+        }
+        if (this.tabs[i] !== this.tab) {
           this.show(this.tabs[i]!);
         }
       },
@@ -280,6 +289,9 @@ export class TuiShell {
     renderer.keyInput.on("keypress", this.onKey);
     renderer.on("resize", () => this.resize());
     this.draw();
+    if (dir) {
+      this.opener("", dir);
+    }
   }
 
   private pulse?: ReturnType<typeof setTimeout>;
@@ -337,6 +349,87 @@ export class TuiShell {
     this.tabs = this.tabs.filter((t) => t !== tab);
     if (tab === this.tab) {
       this.show(this.tabs.reduce((a, b) => (b.used > a.used ? b : a)));
+    }
+  }
+
+  /** Open `file` as a new tab at the end and bring it to the front; an open one only comes forward.
+   * A page without a file (started on a folder) gives its place to the first file opened. */
+  private async add(file: string): Promise<void> {
+    const open = this.tabs.find((t) => t.file === file);
+    if (open) {
+      this.show(open);
+      return;
+    }
+    let text: string;
+    try {
+      text = await readFile(file, "utf-8");
+    } catch {
+      this.draw(`CANNOT READ ${basename(file)}`);
+      return;
+    }
+    const t = make(file, parseDocument(text), await load(file));
+    this.tabs = [...this.tabs.filter((x) => x.file), t];
+    this.start(t);
+    this.show(t);
+  }
+
+  /** `O`: the other tabs and the files of `base` (the front page's folder) in one fuzzy list.
+   * A query that leads with a folder (`../`, `sub/`, `/abs/`, `~/`) lists that folder instead;
+   * Enter on a folder reopens with its path typed, so the list walks into it. */
+  private opener(query = "", base = this.tab.file ? dirname(this.tab.file) : this.dir): void {
+    const list = (q: string) => {
+      const { dir } = cut(q);
+      const at = resolve(base, dir.replace(/^~\//, `${homedir()}/`));
+      const all = names(this.tabs.map((t) => t.file));
+      const others = this.tabs.flatMap((t, i) =>
+        t === this.tab || !t.file ? [] : [{ name: all[i]!, place: i + 1, used: t.used }],
+      );
+      return opened(q, others, this.listing(at), at.replace(homedir(), "~"));
+    };
+    this.open(
+      new Palette(
+        this.renderer,
+        (id) => {
+          const path = id.slice(5);
+          if (id.startsWith("tab:")) {
+            this.show(this.tabs[Number(id.slice(4)) - 1]!);
+            return;
+          }
+          if (path.endsWith("/")) {
+            this.opener(path, base);
+            return;
+          }
+          this.safe(this.add(resolve(base, path.replace(/^~\//, `${homedir()}/`))));
+        },
+        () => this.close(),
+        {
+          title: "Open",
+          hint: "type a file name…",
+          width: 58,
+          query,
+          heads: true,
+          rank: (q) => list(q).list,
+          sel: (q) => list(q).sel,
+        },
+      ),
+    );
+  }
+
+  /** `../`, the folders (ending in `/`) and the markdown files in `dir`; dot files and open files left out. */
+  private listing(dir: string): string[] {
+    try {
+      return [
+        "../",
+        ...readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+          const md = e.isFile() && /\.(md|mdx|markdown)$/i.test(e.name);
+          const open = this.tabs.some((t) => t.file === join(dir, e.name));
+          return e.name.startsWith(".") || open || !(md || e.isDirectory())
+            ? []
+            : [e.isDirectory() ? `${e.name}/` : e.name];
+        }),
+      ];
+    } catch {
+      return [];
     }
   }
 
@@ -722,6 +815,9 @@ export class TuiShell {
   /** Re-read the markdown of `tab`; the cursor follows its line through the rewrite (`track`).
    * Waits (badged) while edits are unsaved, or an overlay is open over it. */
   private async reloadDoc(tab: Tab): Promise<void> {
+    if (!tab.file) {
+      return;
+    }
     const front = tab === this.tab;
     let text: string;
     try {
@@ -1609,6 +1705,9 @@ export class TuiShell {
         }
         break;
       }
+      case "open":
+        this.opener();
+        return;
       case "nextTab":
       case "prevTab":
         this.flip(id === "nextTab" ? 1 : -1, n);
@@ -1778,11 +1877,16 @@ export class TuiShell {
   }
 }
 
-/** Mount the fullscreen TUI with a tab per page, the first in front. The shell runs until the user quits. */
-export async function runTui(pages: readonly { file: string; doc: Document }[]): Promise<TuiShell> {
+/** Mount the fullscreen TUI with a tab per page, the first in front; with `dir`, the opener starts
+ * open on it. The shell runs until the user quits. */
+export async function runTui(
+  pages: readonly { file: string; doc: Document }[],
+  dir?: string,
+): Promise<TuiShell> {
   const stores = await Promise.all(pages.map((p) => (p.file ? load(p.file) : new CommentStore())));
   return new TuiShell(
     await createCliRenderer({ useMouse: true, exitOnCtrlC: false }),
     pages.map((p, i) => ({ ...p, store: stores[i]! })),
+    dir,
   );
 }

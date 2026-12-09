@@ -3,10 +3,12 @@
  * Steps run in order, each once the screen has settled: `keys:<text>` types, `size:<cols>x<rows>`
  * resizes the terminal (SIGWINCH), `write:<path>` rewrites the first open file from another one,
  * `cli:<json array>` runs `mdtation <first file> ...array` beside it (an agent's verb).
- * Several files open as tabs, in order. By hand: bun test/real.ts <file[,file...]> <cols> <rows> [step...]
+ * Several files open as tabs, in order; a folder is copied whole. `args` names what to open, relative
+ * to the copies' home, when it is not the copies themselves.
+ * By hand: bun test/real.ts <file[,file...]> <cols> <rows> [step...]
  */
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { screen } from "./screen.ts";
@@ -19,13 +21,15 @@ export async function real(
   cols: number,
   rows: number,
   steps: readonly string[],
+  args?: readonly string[],
 ): Promise<string[]> {
   const home = mkdtempSync(join(tmpdir(), "mdt-real-"));
-  const files = [src].flat().map((s) => {
+  const copies = [src].flat().map((s) => {
     const to = join(home, basename(s));
-    copyFileSync(s, to);
+    cpSync(s, to, { recursive: true });
     return to;
   });
+  const files = args ? args.map((a) => join(home, a)) : copies;
   const file = files[0]!;
   const tty = join(home, "tty");
   const env = {

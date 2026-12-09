@@ -128,8 +128,9 @@ Two commits: the move, then the feature.
 - Tests, `test/palette.test.ts` or `test/tui.test.ts`
   - The command palette and the outline draw as before (no heading without groups).
 - Acceptance
-  - [ ] All tests above pass.
-  - [ ] The opener at 80x24 with both groups saved under `.github/specs/tabs/`.
+  - [x] All tests above pass.
+    - `test/real.ts` copies a folder whole and takes the paths to open, for the folder tests.
+  - [x] The opener at 80x24 with both groups saved under `research/tabs/shots/` (git-ignored, as the build brief asked).
 - Changeset: "`O` opens files: one list of the open tabs and the files next to the page, with fuzzy matching; folders can be walked."
 
 ## Slice 4: `gt` and the `:` names
@@ -167,3 +168,4 @@ Two commits: the move, then the feature.
 |---|---|---|
 | 1 | `8ae6208` refactor(tui): what belongs to the file lives in a Tab; feat(tui): several files open as tabs | 405 of 405 tests; start-up at 80x24, median of 5: 1 file 167 ms, 50 copies of `sentences.md` 193 ms |
 | 2 | feat(tui): a strip of tab names under the menu bar | 415 of 415 tests |
+| 3 | feat(tui): O opens files, from the tabs and the folder | 426 of 426 tests |

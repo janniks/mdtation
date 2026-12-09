@@ -340,3 +340,26 @@ Each had a recommended answer; the owner took all of them (see Decided).
     - Other: ` 1 tour.md  2 README.md `, two more cells a tab.
 - [x] 11. Copy all (`C`) is the front tab only?
     - Recommended: yes for now; a copy across tabs is one more command later.
+
+### Unsure, from the build
+
+Picked while building, for the owner to confirm or change.
+
+- [ ] Closing the front tab brings the most recently used tab forward.
+  - Other: the tab to its right, as browsers do.
+  - Why: vim's `:bd` and VS Code both go back to the last one used, and `O` Enter already means "the last tab".
+- [ ] A tab in the back whose file is deleted, or changes while it has unsaved edits, gets the `•`; it says `FILE DELETED` or `FILE CHANGED ON DISK` on each arrival while that holds.
+  - Other: say it only once, at the first arrival.
+- [ ] With no query and no other tab, the opener selects the first file, not `../` or a folder.
+  - Other: the first row.
+  - Why: `O` Enter on a fresh start opens something; walking up is one arrow away.
+- [ ] A query with a folder in it (`sub/`, `../no`) lists that folder only, no Tabs group.
+  - Other: tabs filtered by the part after the last `/`.
+- [ ] A word after the files that is no verb is a file: `mdtation a.md lsit` says `cannot read …/lsit` (exit 1) where it said `unknown verb lsit` (exit 2).
+  - Why: the grammar in CLI; a typo still names the word.
+- [ ] The opener knows a file is open by its path; the command line also by `realpath`.
+  - Other: `realpath` in the opener too, one more read per row.
+- [ ] `~/` in the opener's query is the home folder, and the Files heading shows the home as `~`.
+- [ ] With a menu open, `t`, `T` and `x` act as other plain keys do there (the menu stays open).
+- [ ] A click on a count at an end of the strip opens the opener.
+- [ ] `test/screen.ts` now skips intermediate bytes in a CSI (the cursor style `ESC [ 1 SP q`); before, it left `1 q` beside every popup with an input.

@@ -1,5 +1,6 @@
 /** `:` command palette: input on top, filtered items (default `COMMANDS`) below, ↵ runs the selected id.
- * With `stay`, the palette stays open and re-reads `items` after each run (settings mode). */
+ * With `stay`, the palette stays open and re-reads `items` after each run (settings mode).
+ * With `heads`, a dim heading row names the `group` where it changes (the opener). */
 import {
   BoxRenderable,
   InputRenderable,
@@ -34,7 +35,8 @@ export class Palette implements Overlay {
   private readonly stay: boolean;
   private readonly find: (query: string) => Command[];
   private readonly move?: (id: string) => void;
-  private readonly first: number;
+  private readonly first: (query: string) => number;
+  private readonly heads: boolean;
 
   constructor(
     renderer: CliRenderer,
@@ -50,8 +52,10 @@ export class Palette implements Overlay {
       rank?: (query: string) => Command[];
       /** Told the row id each time typing or the arrows move the selection. */
       move?: (id: string) => void;
-      /** Row selected while the query is empty. */
-      sel?: number;
+      /** Row selected while the query is empty; or, as a function, the row to select for a query. */
+      sel?: number | ((query: string) => number);
+      /** Draw a dim heading where the rows' `group` changes. */
+      heads?: boolean;
       /** Widest the popup may grow, in columns. */
       width?: number;
     } = {},
@@ -61,10 +65,13 @@ export class Palette implements Overlay {
     this.stay = opts.stay ?? false;
     this.find = opts.rank ?? ((q) => filter(this.items(), q));
     this.move = opts.move;
+    const sel = opts.sel ?? 0;
+    this.first = typeof sel === "function" ? sel : (q) => (q.trim() ? 0 : sel);
+    this.heads = opts.heads ?? false;
     this.hits = this.find(opts.query ?? "");
-    this.sel = this.first = opts.sel ?? 0;
+    this.sel = this.first(opts.query ?? "");
     this.inner = Math.min(opts.width ?? 48, Math.max(24, renderer.width - 4));
-    this.max = Math.max(1, Math.min(this.hits.length, renderer.height - 5));
+    this.max = Math.max(1, Math.min(this.lines().length, renderer.height - 5));
     const height = this.max + 4 + (this.stay ? 1 : 0);
     this.node = new BoxRenderable(renderer, {
       position: "absolute",
@@ -91,7 +98,7 @@ export class Palette implements Overlay {
     });
     this.input.on("input", () => {
       this.hits = this.find(this.input.value);
-      this.sel = this.input.value.trim() ? 0 : this.first;
+      this.sel = this.first(this.input.value);
       this.draw();
       this.moved();
     });
@@ -100,7 +107,7 @@ export class Palette implements Overlay {
       width: "100%",
       height: this.max,
       selectable: false,
-      onMouseUp: (e: MouseEvent) => this.pick(e.y - this.list.y),
+      onMouseUp: (e: MouseEvent) => this.pick(this.at(e.y - this.list.y)),
       onMouseMove: (e: MouseEvent) => this.hover(e.y - this.list.y),
     });
     this.node.add(this.input);
@@ -130,10 +137,34 @@ export class Palette implements Overlay {
     if (c) this.move?.(c.id);
   }
 
+  /** Screen rows in order: a heading's text, or the index of a hit. */
+  private lines(): (string | number)[] {
+    return this.hits.flatMap((c, i) =>
+      this.heads && c.group !== this.hits[i - 1]?.group ? [` ${c.group ?? ""}`, i] : [i],
+    );
+  }
+
+  /** The window's first screen row: the selected hit stays in view. */
+  private top(lines: (string | number)[]): number {
+    return Math.max(0, Math.min(lines.indexOf(this.sel) - this.max + 1, lines.length - this.max));
+  }
+
+  /** The hit on screen row `row`, if that row holds one. */
+  private at(row: number): number | undefined {
+    const lines = this.lines();
+    const x = row >= 0 && row < this.max ? lines[this.top(lines) + row] : undefined;
+    return typeof x === "number" ? x : undefined;
+  }
+
   private draw(): void {
-    const from = Math.max(0, Math.min(this.sel - this.max + 1, this.hits.length - this.max));
+    const lines = this.lines();
     const out: TextChunk[] = [];
-    this.hits.slice(from, from + this.max).forEach((c, i) => {
+    lines.slice(this.top(lines), this.top(lines) + this.max).forEach((x) => {
+      if (typeof x === "string") {
+        out.push(dim(chunk(cut(x, this.inner))), chunk("\n"));
+        return;
+      }
+      const c = this.hits[x]!;
       // Settings rows carry their value, not a chord: show it verbatim, like the menu does.
       const h = this.stay ? `[${c.keys[0] ?? ""}]` : hint(c.keys[0]);
       const title = cut(c.title, this.inner - h.length - 5);
@@ -146,7 +177,7 @@ export class Palette implements Overlay {
             chunk(`${pad}${h}  `),
           ]
         : [chunk(`  ${title}${pad}${h}  `)];
-      out.push(...(from + i === this.sel ? row.map(bg(THEME.active)) : row), chunk("\n"));
+      out.push(...(x === this.sel ? row.map(bg(THEME.active)) : row), chunk("\n"));
     });
     this.list.content = new StyledText(
       out.length ? out.slice(0, -1) : [dim(chunk("  no matches"))],
@@ -155,16 +186,16 @@ export class Palette implements Overlay {
 
   /** Mouse over a row moves the highlight there (same as arrowing to it). */
   private hover(row: number): void {
-    const from = Math.max(0, Math.min(this.sel - this.max + 1, this.hits.length - this.max));
-    if (row >= 0 && from + row < this.hits.length && from + row !== this.sel) {
-      this.sel = from + row;
+    const i = this.at(row);
+    if (i !== undefined && i !== this.sel) {
+      this.sel = i;
       this.draw();
     }
   }
 
-  private pick(row: number, dir = 1): void {
-    const from = Math.max(0, Math.min(this.sel - this.max + 1, this.hits.length - this.max));
-    const c = this.hits[from + row];
+  /** Run hit `i`. */
+  private pick(i: number | undefined, dir = 1): void {
+    const c = this.hits[i ?? -1];
     if (!c) return;
     if (this.stay) {
       this.run(c.id, dir);
@@ -196,10 +227,7 @@ export class Palette implements Overlay {
       (this.stay && (e.name === "left" || e.name === "right"))
     ) {
       e.preventDefault();
-      this.pick(
-        this.sel - Math.max(0, Math.min(this.sel - this.max + 1, this.hits.length - this.max)),
-        e.name === "left" ? -1 : 1,
-      );
+      this.pick(this.sel, e.name === "left" ? -1 : 1);
     }
     return true;
   }

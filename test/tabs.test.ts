@@ -3,11 +3,11 @@
  * With one tab, row 0 is the menu bar, 1 the crumb, 23 the status bar; from two tabs on the strip is row 1.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { names, span } from "../src/core/tabs.ts";
+import { cut, names, rows as opened, span } from "../src/core/tabs.ts";
 import { usable } from "./pty.ts";
 import { real } from "./real.ts";
 
@@ -162,5 +162,142 @@ describe("the strip", () => {
   test("a click on a name brings it to the front", { skip: !usable }, async () => {
     const rows = await real(two, 80, 24, ["keys:\x1b[<0;14;2M\x1b[<0;14;2m"]);
     assert.equal(rows[2], " Sentences");
+  });
+});
+
+describe("cut", () => {
+  test("a folder, then the query", () => {
+    assert.deepEqual(cut("re"), { dir: "", rest: "re" });
+    assert.deepEqual(cut("docs/re"), { dir: "docs/", rest: "re" });
+    assert.deepEqual(cut("../"), { dir: "../", rest: "" });
+    assert.deepEqual(cut("/abs/x"), { dir: "/abs/", rest: "x" });
+  });
+});
+
+describe("the opener's rows", () => {
+  const tabs = [
+    { name: "tour.md", place: 1, used: 3 },
+    { name: "counts.md", place: 3, used: 5 },
+  ];
+  const files = ["b.md", "sub/", "../", "a.md", "zed/"];
+  const titles = (q: string, t = tabs) => opened(q, t, files).list.map((c) => c.title);
+
+  test("tabs first, most recently used first; then ../, folders, files", () => {
+    assert.deepEqual(titles(""), ["counts.md", "tour.md", "../", "sub/", "zed/", "a.md", "b.md"]);
+    const list = opened("", tabs, files).list;
+    assert.deepEqual(
+      list.map((c) => c.group),
+      ["Tabs", "Tabs", "Files", "Files", "Files", "Files", "Files"],
+    );
+    assert.deepEqual(list[0]!.keys, ["3"]);
+    assert.equal(list[0]!.id, "tab:3");
+    assert.equal(list.at(-1)!.id, "file:b.md");
+  });
+
+  test("an empty group has no rows; a folder query lists only files", () => {
+    assert.deepEqual(titles("", []), ["../", "sub/", "zed/", "a.md", "b.md"]);
+    assert.deepEqual(titles("sub/"), ["../", "sub/", "zed/", "a.md", "b.md"]);
+    assert.equal(opened("sub/", tabs, files).list.at(-1)!.id, "file:sub/b.md");
+  });
+
+  test("the row to select", () => {
+    assert.equal(opened("", tabs, files).sel, 0);
+    assert.equal(opened("", [], files).sel, 3);
+    assert.equal(opened("zed", tabs, files).sel, 0);
+    assert.equal(opened("ou", tabs, files).sel, 0);
+    // A tie goes to the tab.
+    assert.equal(opened("b", [{ name: "b.md", place: 2, used: 1 }], files).sel, 0);
+    assert.equal(opened("b.m", [], files).sel, 0);
+  });
+
+  test("a query filters, best first, with the matched letters", () => {
+    const list = opened("cs", tabs, files).list;
+    assert.deepEqual(
+      list.map((c) => c.title),
+      ["counts.md"],
+    );
+    assert.deepEqual(list[0]!.marks, [0, 5]);
+  });
+});
+
+/** A folder with `a.md`, `b.md`, `notes.md` and `sub/c.md`. */
+function folder(): string {
+  const dir = join(mkdtempSync(join(tmpdir(), "mdt-open-")), "home");
+  mkdirSync(join(dir, "sub"), { recursive: true });
+  for (const f of ["a.md", "b.md", "notes.md", "sub/c.md"]) {
+    writeFileSync(join(dir, f), `# ${f}\n\nText.\n`);
+  }
+  writeFileSync(join(dir, ".hidden.md"), "x");
+  writeFileSync(join(dir, "other.txt"), "x");
+  return dir;
+}
+
+/** The opener's list rows, inside the box. */
+const box = (rows: string[]) =>
+  rows
+    .filter((r) => r.includes("│"))
+    .map((r) => r.split("│")[1]!.trimEnd())
+    .filter(Boolean);
+
+describe("the opener", () => {
+  test("O lists the files next to the page", { skip: !usable }, async () => {
+    const rows = await real(folder(), 80, 24, ["keys:O"], ["home/a.md"]);
+    assert.ok(rows.some((r) => r.includes("─ Open ─")));
+    const list = box(rows);
+    assert.ok(list.some((r) => r.startsWith(" Files  ")));
+    assert.ok(!list.includes(" Tabs"));
+    assert.deepEqual(list.slice(-4), ["  ../", "  sub/", "  b.md", "  notes.md"]);
+  });
+
+  test("a query and Enter open a tab; O Enter goes back and forth", { skip: !usable }, async () => {
+    const dir = folder();
+    const open = await real(dir, 80, 24, ["keys:O", "keys:no\r"], ["home/a.md"]);
+    assert.equal(open[1], " a.md  notes.md");
+    assert.equal(open[2], " notes.md");
+    const tabs = await real(dir, 80, 24, ["keys:O", "keys:no\r", "keys:O"], ["home/a.md"]);
+    assert.deepEqual(box(tabs).slice(2, 4), [
+      " Tabs",
+      "  a.md                                                 1",
+    ]);
+    const back = await real(dir, 80, 24, ["keys:O", "keys:no\r", "keys:O\r"], ["home/a.md"]);
+    assert.equal(back[2], " a.md");
+    const forth = await real(
+      dir,
+      80,
+      24,
+      ["keys:O", "keys:no\r", "keys:O\r", "keys:O\r"],
+      ["home/a.md"],
+    );
+    assert.equal(forth[2], " notes.md");
+  });
+
+  test("a folder in the query walks into it", { skip: !usable }, async () => {
+    const dir = folder();
+    const rows = await real(dir, 80, 24, ["keys:O", "keys:sub/"], ["home/a.md"]);
+    assert.deepEqual(box(rows).slice(-2), ["  ../", "  c.md"]);
+    const open = await real(dir, 80, 24, ["keys:O", "keys:sub/\r"], ["home/a.md"]);
+    assert.equal(open[1], " a.md  c.md");
+    const walk = await real(dir, 80, 24, ["keys:O", "keys:\x1b[A\r", "keys:\r"], ["home/a.md"]);
+    assert.equal(walk[1], " a.md  c.md");
+  });
+
+  test("Escape changes nothing", { skip: !usable }, async () => {
+    const dir = folder();
+    const before = await real(dir, 80, 24, [], ["home/a.md"]);
+    assert.deepEqual(await real(dir, 80, 24, ["keys:O", "keys:\x1b"], ["home/a.md"]), before);
+  });
+
+  test("started on a folder: the opener over an empty page", { skip: !usable }, async () => {
+    const rows = await real(folder(), 80, 24, [], ["home"]);
+    assert.ok(rows.some((r) => r.includes("─ Open ─")));
+    assert.equal(rows[2], ">");
+    const one = await real(folder(), 80, 24, ["keys:\r"], ["home"]);
+    assert.equal(one[1], " a.md");
+    assert.match(one[0]!, /a\.md$/);
+  });
+
+  test("the command palette has no headings", { skip: !usable }, async () => {
+    const list = box(await real("test/tour.md", 80, 24, ["keys::"]));
+    assert.match(list[2]!, /^ {2}Save +\^s$/);
   });
 });

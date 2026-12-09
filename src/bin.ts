@@ -1,5 +1,5 @@
 import { defineCommand, runMain } from "citty";
-import { readFile, realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { SKILL } from "./core/skill.ts";
 import { parseDocument, type Document } from "./core/document.ts";
@@ -18,7 +18,7 @@ runMain(
     args: {
       files: {
         type: "positional",
-        description: `Markdown files to view, each a tab; then one of ${VERBS.join(", ")}, which takes one file`,
+        description: `Markdown files to view, each a tab, or a folder to open one from (default .); then one of ${VERBS.join(", ")}, which takes one file`,
         required: false,
       },
       json: { type: "boolean", description: "list/read: JSON instead of markdown" },
@@ -47,9 +47,6 @@ runMain(
         process.stdout.write(SKILL);
         return;
       }
-      if (!files.length) {
-        die("usage: mdtation <file>... [verb]");
-      }
       if (verb && verb !== "print" && files.length > 1) {
         die(`${verb} takes one file`);
       }
@@ -69,19 +66,17 @@ runMain(
         return;
       }
       // Every file is read before the screen is taken; the same file twice (a symlink too) is one tab.
-      const seen = new Set<string>();
-      const pages: { file: string; doc: Document }[] = [];
-      for (const f of files) {
-        const file = resolve(f);
-        try {
-          const real = await realpath(file);
-          if (!seen.has(real)) {
-            seen.add(real);
-            pages.push({ file, doc: parseDocument(await readFile(file, "utf-8")) });
-          }
-        } catch {
-          die(`cannot read ${file}`, 1);
-        }
+      // A folder is no tab: the opener starts open on it; with no file at all, on this folder.
+      const found = await Promise.all(files.map(read));
+      const dir =
+        found.find((x) => x.text === undefined)?.file ?? (files.length ? undefined : process.cwd());
+      const pages = found.flatMap((x, i) =>
+        x.text === undefined || found.findIndex((y) => y.real === x.real) < i
+          ? []
+          : [{ file: x.file, doc: parseDocument(x.text) }],
+      );
+      if (!pages.length && (verb === "print" || !process.stdout.isTTY)) {
+        die("usage: mdtation <file>... [verb]");
       }
       if (verb === "print" || !process.stdout.isTTY) {
         for (const p of pages) await stdoutRender(p.doc);
@@ -90,7 +85,8 @@ runMain(
       // Fullscreen TUI via OpenTUI, imported lazily so the native core only
       // loads under Bun; on Node it rejects and we fall back to the stdout render.
       try {
-        await (await import("./ui/tui.ts")).runTui(pages);
+        const { runTui } = await import("./ui/tui.ts");
+        await runTui(pages.length ? pages : [{ file: "", doc: parseDocument("") }], dir);
       } catch (e) {
         const why = e instanceof Error ? e.message : String(e ?? "renderer unavailable");
         console.error(
@@ -102,6 +98,19 @@ runMain(
     },
   }),
 );
+
+/** `f` as a path, its real path, and its text, or no text for a folder; exits 1 when it cannot be read. */
+async function read(f: string): Promise<{ file: string; real: string; text?: string }> {
+  const file = resolve(f);
+  try {
+    const real = await realpath(file);
+    return (await stat(real)).isDirectory()
+      ? { file, real }
+      : { file, real, text: await readFile(file, "utf-8") };
+  } catch {
+    return die(`cannot read ${file}`, 1);
+  }
+}
 
 function die(msg: string, code = 2): never {
   console.error(`mdtation: ${msg}`);
