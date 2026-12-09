@@ -44,6 +44,7 @@ import { create, markers } from "../core/comments.ts";
 import { track } from "../core/track.ts";
 import { away, label } from "../core/notice.ts";
 import { Toast } from "./toast.ts";
+import { make, type Tab } from "./tab.ts";
 import { lay, notes, type Align, type Layout, type Time } from "../core/inline.ts";
 import { append, atomic, home, load, path as storePath, save } from "../core/store.ts";
 import type { Change } from "../core/comment.ts";
@@ -104,10 +105,10 @@ const DOUBLE = 500;
 
 export class TuiShell {
   readonly renderer: CliRenderer;
-  doc: Document;
-  dirty = false;
-  /** The markdown changed on disk while an overlay was open or edits were unsaved; applied on close or `File > Reload`. */
-  private stale = false;
+  /** The open files, in strip order. */
+  private tabs: Tab[];
+  /** The front one, always set. */
+  private tab: Tab;
   /** When quit was last refused on a dirty file; a second quit within `AGAIN` ms exits anyway. */
   private guard = 0;
   /** Chord of the key being dispatched (for the status hint). */
@@ -115,10 +116,6 @@ export class TuiShell {
   private count: number | null = null;
   /** A counted `g` just ran, so a `g` straight after it is the second half of `42gg`. */
   private pardon = false;
-  store: CommentStore;
-  private readonly file: string;
-  /** Stops for the disk watchers (comments json, markdown); see `follow`. */
-  private stops: (() => void)[] = [];
   overlay: Overlay | null = null;
   private readonly spec = specs(menus(COMMANDS));
   /** View-menu toggles keyed by command id, seeded from `mdtation.json`; flips are session-only. */
@@ -141,16 +138,14 @@ export class TuiShell {
   private readonly crumb: Crumb;
   private readonly text: TextRenderable;
   private readonly status: StatusBar;
-  private view: Viewport;
   /** Index of the open menu, or null. */
   private cur = -1;
 
   constructor(renderer: CliRenderer, doc: Document, file = "", store = new CommentStore()) {
     this.renderer = renderer;
     renderer.setBackgroundColor(THEME.page);
-    this.doc = doc;
-    this.file = file;
-    this.store = store.rebase(doc);
+    this.tab = make(file, doc, store);
+    this.tabs = [this.tab];
     const cfg = loadConfig(process.cwd()).view;
     this.on = {
       viewColor: cfg.color,
@@ -180,14 +175,14 @@ export class TuiShell {
       }
     }
     this.prefs = { ...this.prefs, ...saved.values } as Values;
-    if (this.store.sweep(TTL[this.prefs.purge] ?? Infinity)) {
+    if (this.tab.store.sweep(TTL[this.prefs.purge] ?? Infinity)) {
       this.persist();
     }
     for (const k of Object.keys(this.pick) as Cycle[]) {
       this.pick[k] = (saved.picks[k] ?? this.pick[k]) % CYCLES[k].length;
     }
-    this.view = clampViewport(this.fit(), doc.lines.length);
-    this.follow();
+    this.tab.view = clampViewport(this.fit(), doc.lines.length);
+    this.follow(this.tab);
     if (file) {
       append(file, { event: "open", by: process.env.USER ?? "you" });
     }
@@ -222,7 +217,7 @@ export class TuiShell {
     renderer.on("selection", (s: Selection) => {
       // Order endpoints by screen position, including reverse drags on one row.
       const start = [s.anchor, s.focus].sort((a, b) => a.y - b.y || a.x - b.x)[0]!;
-      const width = gutter(this.doc, this.style());
+      const width = gutter(this.tab.doc, this.style());
       const raw = s.isDragging ? "" : s.getSelectedText();
       const text = this.overlay
         ? raw.trim()
@@ -243,13 +238,13 @@ export class TuiShell {
         this.draw("COPIED SELECTION");
       } else {
         const row = start.y - this.text.y;
-        const hit = place(this.top(), row, this.doc.lines.length, this.spans(this.lay()));
-        this.view = {
-          ...this.view,
-          cursor: hit ? hit.line : Math.max(0, this.doc.lines.length - 1),
+        const hit = place(this.top(), row, this.tab.doc.lines.length, this.spans(this.lay()));
+        this.tab.view = {
+          ...this.tab.view,
+          cursor: hit ? hit.line : Math.max(0, this.tab.doc.lines.length - 1),
         };
-        this.seg = 0;
-        this.row = row;
+        this.tab.seg = 0;
+        this.tab.row = row;
         this.comment(undefined, text);
       }
     });
@@ -264,60 +259,50 @@ export class TuiShell {
     this.draw();
   }
 
-  /** Caret row inside the cursor line's block (wrap rows, then inline note rows). */
-  private seg = 0;
-  /** Screen row the caret was drawn on; unset after a jump, so the next draw fits strictly. */
-  private row?: number;
-  /** What just changed on disk (lines, comment ids) and when; it glows, then fades. */
-  private glow?: { lines: ReadonlySet<number>; ids: ReadonlySet<string>; at: number };
   private pulse?: ReturnType<typeof setTimeout>;
-  /** Comments from elsewhere the reader has not had on screen yet; the toasts count them. */
-  private unseen = new Set<string>();
   private toasts!: { above: Toast; below: Toast };
   private expire?: ReturnType<typeof setTimeout>;
-  /** Comment id per rendered inline note row, keyed by line; refreshed by `lay()`. */
-  private ids = new Map<number, string[]>();
-  /** Where and when the body was last clicked, for `again()`. */
-  private tap = { at: 0, line: -1, seg: -1 };
   /** The last query, kept after the highlight is cleared so `n` lights it again. */
   private query?: string;
-  /** The highlight: its query, and the current hit once a jump landed on one. */
-  private find?: { query: string; line?: number; at?: number };
-  /** Plain rendered text per line for `hits`, and what it was rendered for. */
-  private plain?: { doc: Document; key: string; text: string[] };
 
   get vp(): Viewport {
-    return this.view;
+    return this.tab.view;
+  }
+
+  get doc(): Document {
+    return this.tab.doc;
+  }
+
+  get store(): CommentStore {
+    return this.tab.store;
+  }
+
+  get dirty(): boolean {
+    return this.tab.dirty;
   }
 
   /** The window's top row, as a caret. */
   private top(): Caret {
-    return { line: this.view.offset, seg: this.view.skip ?? 0 };
+    return { line: this.tab.view.offset, seg: this.tab.view.skip ?? 0 };
   }
 
-  private fit(): Viewport {
+  private fit(tab = this.tab): Viewport {
     const width = this.renderer.width || 80;
     const header = Number(this.on.viewCrumb) + Number(this.on.viewBar);
     const height = Math.max(1, (this.renderer.height || 24) - header - FOOTER);
     return {
-      ...createViewport(
-        this.view?.offset ?? 0,
-        this.view?.cursor ?? 0,
-        width,
-        height,
-        Number(this.prefs.margin),
-      ),
+      ...createViewport(tab.view.offset, tab.view.cursor, width, height, Number(this.prefs.margin)),
       // Shown frontmatter starts under its opener; without any, line 0 (often the H1) stays reachable.
-      first: this.on.viewFront && end(this.doc.lines) > 0 ? 1 : this.first(),
+      first: this.on.viewFront && end(tab.doc.lines) > 0 ? 1 : this.first(tab),
       // Keep the row inside the top line, so a resize or toggle doesn't snap the window to a line edge.
-      skip: this.view?.skip ?? 0,
+      skip: tab.view.skip ?? 0,
     };
   }
 
   /** First line after hidden frontmatter, skipping blank lines. */
-  private first(): number {
-    let i = end(this.doc.lines) + 1;
-    while (i < this.doc.lines.length - 1 && this.doc.lines[i]!.trim() === "") {
+  private first(tab: Tab): number {
+    let i = end(tab.doc.lines) + 1;
+    while (i < tab.doc.lines.length - 1 && tab.doc.lines[i]!.trim() === "") {
       i++;
     }
     return i;
@@ -331,14 +316,14 @@ export class TuiShell {
     line: number,
     seg = 0,
     rule: "jump" | "follow" | "hold" | "land" = "jump",
-    row = this.row,
+    row = this.tab.row,
   ): void {
-    this.view =
+    this.tab.view =
       rule === "jump"
-        ? jumpToLine(this.view, line, this.doc.lines.length)
-        : { ...this.view, cursor: line };
-    this.seg = seg;
-    this.row = rule === "jump" ? undefined : row;
+        ? jumpToLine(this.tab.view, line, this.tab.doc.lines.length)
+        : { ...this.tab.view, cursor: line };
+    this.tab.seg = seg;
+    this.tab.row = rule === "jump" ? undefined : row;
     this.draw(undefined, rule === "hold" || rule === "land", rule === "land");
   }
 
@@ -350,7 +335,7 @@ export class TuiShell {
     }
     this.drop();
     // A click before the overlay must not pair with one after it.
-    this.tap.at = 0;
+    this.tab.tap.at = 0;
     // Setting a style turns a border on, so a borderless overlay (the find row) keeps none.
     if (o.node.border) {
       o.node.borderStyle = this.prefs.corners === "round" ? "rounded" : "single";
@@ -363,8 +348,8 @@ export class TuiShell {
   /** Close the overlay, then apply a reload that waited on it. */
   close(): void {
     this.drop();
-    if (this.stale) {
-      this.safe(this.reloadDoc());
+    if (this.tab.stale) {
+      this.safe(this.reloadDoc(this.tab));
     }
   }
 
@@ -426,17 +411,17 @@ export class TuiShell {
    * there. Where the page cannot scroll (an end of the file, empty rows) the caret moves instead:
    * scrolling never makes empty rows. */
   private move(d: 1 | -1, page: boolean, n = 1): void {
-    const total = this.doc.lines.length;
+    const total = this.tab.doc.lines.length;
     const rows = this.spans(this.lay());
     const c = this.stride(d, n, rows);
-    this.go(c.line, c.seg, page && free(this.view, d, total, rows) ? "hold" : "follow");
+    this.go(c.line, c.seg, page && free(this.tab.view, d, total, rows) ? "hold" : "follow");
   }
 
   /** The caret `n` rows toward `d`, stopping early where it no longer moves. */
   private stride(d: 1 | -1, n: number, rows: (l: number) => number): Caret {
-    let c = { line: this.view.cursor, seg: this.seg };
+    let c = { line: this.tab.view.cursor, seg: this.tab.seg };
     for (let i = 0; i < n; i++) {
-      const next = walk(c, d, this.doc.lines.length, rows);
+      const next = walk(c, d, this.tab.doc.lines.length, rows);
       if (next.line === c.line && next.seg === c.seg) break;
       c = next;
     }
@@ -463,19 +448,19 @@ export class TuiShell {
       return;
     }
     const row = e.y - this.text.y;
-    if (row < 0 || row >= this.view.height || this.doc.lines.length === 0) {
+    if (row < 0 || row >= this.tab.view.height || this.tab.doc.lines.length === 0) {
       return;
     }
-    const total = this.doc.lines.length;
+    const total = this.tab.doc.lines.length;
     const opts = this.lay();
     const rows = this.spans(opts);
     // A click below the last rendered row lands on the last row instead of nowhere.
     const hit = place(this.top(), row, total, rows) ?? last(total, rows);
     const line = hit.line;
-    this.view = { ...this.view, cursor: line };
-    this.seg = hit.seg;
+    this.tab.view = { ...this.tab.view, cursor: line };
+    this.tab.seg = hit.seg;
     // The caret now rests where the pointer is; the margin must not scroll the page under it.
-    this.row = row;
+    this.tab.row = row;
     const twice = this.again(hit);
     if (hit.seg > 0) {
       // Continuation and note rows just take the caret; targets below live on a line's first row.
@@ -487,18 +472,18 @@ export class TuiShell {
       this.draw();
       return;
     }
-    const b = box(this.doc.lines[line] ?? "");
-    const col = e.x - this.text.x - gutter(this.doc, opts);
-    const left = b ? displayWidth(this.doc.lines[line]!.slice(0, b.at)) : -1;
-    const f = this.prefs.front === "on" ? field(this.doc.lines, line) : null;
+    const b = box(this.tab.doc.lines[line] ?? "");
+    const col = e.x - this.text.x - gutter(this.tab.doc, opts);
+    const left = b ? displayWidth(this.tab.doc.lines[line]!.slice(0, b.at)) : -1;
+    const f = this.prefs.front === "on" ? field(this.tab.doc.lines, line) : null;
     if ((b && col >= left && col <= left + 2) || (f && col > f.key.length)) {
       this.toggle();
       return;
     }
     // Clicking a header or separator cell cycles that column's alignment.
-    const t = this.on.viewPipes ? cell(this.doc.lines, line, col) : null;
+    const t = this.on.viewPipes ? cell(this.tab.doc.lines, line, col) : null;
     if (t && (t.row === 0 || line === t.sep)) {
-      this.edit(align(this.doc.text, t.sep, t.col));
+      this.edit(align(this.tab.doc.text, t.sep, t.col));
       return;
     }
     // Nothing else was under it: a second click on the same row comments on the line.
@@ -514,28 +499,30 @@ export class TuiShell {
   private again(hit: Caret): boolean {
     const now = Date.now();
     const twice =
-      now - this.tap.at < DOUBLE && this.tap.line === hit.line && this.tap.seg === hit.seg;
-    this.tap = { at: twice ? 0 : now, line: hit.line, seg: hit.seg };
+      now - this.tab.tap.at < DOUBLE &&
+      this.tab.tap.line === hit.line &&
+      this.tab.tap.seg === hit.seg;
+    this.tab.tap = { at: twice ? 0 : now, line: hit.line, seg: hit.seg };
     return twice;
   }
 
   /** Flip the task box on the cursor line, or edit a frontmatter field there; marks the document dirty. */
   private toggle(): void {
-    const line = this.view.cursor;
-    const f = this.prefs.front === "on" ? field(this.doc.lines, line) : null;
+    const line = this.tab.view.cursor;
+    const f = this.prefs.front === "on" ? field(this.tab.doc.lines, line) : null;
     if (f) {
       this.open(
         new Modal(this.renderer, {
           title: `Edit ${f.key}`,
-          quote: this.doc.lines[line] ?? "",
+          quote: this.tab.doc.lines[line] ?? "",
           value: f.value,
-          submit: (value) => this.edit(set(this.doc.text, line, value)),
+          submit: (value) => this.edit(set(this.tab.doc.text, line, value)),
           close: () => this.close(),
         }),
       );
       return;
     }
-    this.edit(toggle(this.doc.text, line));
+    this.edit(toggle(this.tab.doc.text, line));
   }
 
   /** Replace the document text (null = nothing editable here). */
@@ -544,10 +531,10 @@ export class TuiShell {
       this.draw("NOTHING TO EDIT");
       return;
     }
-    this.doc = parseDocument(text);
-    this.store.rebase(this.doc);
-    this.glow = undefined;
-    this.dirty = true;
+    this.tab.doc = parseDocument(text);
+    this.tab.store.rebase(this.tab.doc);
+    this.tab.glow = undefined;
+    this.tab.dirty = true;
     this.draw(undefined, true);
   }
 
@@ -556,7 +543,7 @@ export class TuiShell {
     const path = join(tmpdir(), "mdtation-comments.md");
     writeFileSync(
       path,
-      report(this.store.live(), this.doc, this.file, { mode: this.value("viewCopy") }),
+      report(this.tab.store.live(), this.tab.doc, this.tab.file, { mode: this.value("viewCopy") }),
     );
     this.renderer.suspend();
     spawnSync(process.env.EDITOR ?? "vi", [path], { stdio: "inherit" });
@@ -571,12 +558,12 @@ export class TuiShell {
 
   /** Write the store once; with `what` and ids, log each change for anyone watching. */
   private persist(what?: Change["what"], ...ids: string[]): void {
-    if (this.file) {
+    if (this.tab.file) {
       // Events follow the write, so a watcher never wakes for a comment that is not on disk yet.
       this.safe(
-        save(this.file, this.store).then(() => {
+        save(this.tab.file, this.tab.store).then(() => {
           for (const id of what ? ids : []) {
-            append(this.file, { event: "comment", by: process.env.USER ?? "you", id, what });
+            append(this.tab.file, { event: "comment", by: process.env.USER ?? "you", id, what });
           }
         }),
       );
@@ -586,24 +573,24 @@ export class TuiShell {
   /** The file is the channel: follow the comments json and the markdown on disk, no mode.
    * Our own writes come back as no-ops because the content matches. The markdown's directory
    * is watched with no name filter: an editor's save can show up under a temp name only. */
-  private follow(): void {
-    if (!this.file) {
+  private follow(tab: Tab): void {
+    if (!tab.file) {
       return;
     }
     const dir = join(home(), "comments");
     mkdirSync(dir, { recursive: true });
-    const mine = basename(storePath(this.file));
+    const mine = basename(storePath(tab.file));
     try {
-      this.stops = [
+      tab.stops = [
         follow(
           dir,
           (name) => name.startsWith(mine),
-          () => this.safe(this.reloadStore()),
+          () => this.safe(this.reloadStore(tab)),
         ),
         follow(
-          dirname(this.file),
+          dirname(tab.file),
           () => true,
-          () => this.safe(this.reloadDoc()),
+          () => this.safe(this.reloadDoc(tab)),
         ),
       ];
     } catch {
@@ -611,24 +598,28 @@ export class TuiShell {
     }
   }
 
-  /** Re-read comments; badge what changed elsewhere, keep an open comment box untouched. */
-  private async reloadStore(): Promise<void> {
-    const fresh = await load(this.file);
-    const diff = changes(this.store, fresh).filter((x) => x.what !== "new" || !x.c.archivedAt);
+  /** Re-read the comments of `tab`; badge what changed elsewhere, keep an open comment box untouched.
+   * Only the front tab draws; a tab in the back keeps what glows for when it comes forward. */
+  private async reloadStore(tab: Tab): Promise<void> {
+    const fresh = await load(tab.file);
+    const diff = changes(tab.store, fresh).filter((x) => x.what !== "new" || !x.c.archivedAt);
     // Adopt disk every time: a CLI clear, prune or mark shows up as no diff, yet must not be written back.
-    this.store = fresh.rebase(this.doc);
+    tab.store = fresh.rebase(tab.doc);
     const ids = diff.filter((x) => x.what === "new" || x.what === "edit").map((x) => x.c.id);
     if (this.prefs.toast !== "off") {
-      for (const x of diff) if (x.what === "new") this.unseen.add(x.c.id);
+      for (const x of diff) if (x.what === "new") tab.unseen.add(x.c.id);
       clearTimeout(this.expire);
       if (this.prefs.toast === "fade") {
         this.expire = setTimeout(() => {
-          this.unseen.clear();
+          tab.unseen.clear();
           this.draw();
         }, NOTICE);
       }
     }
-    this.shine(ids);
+    this.shine(ids, tab);
+    if (tab !== this.tab) {
+      return;
+    }
     if (diff.length === 0) {
       this.draw(undefined, true);
       return;
@@ -644,54 +635,59 @@ export class TuiShell {
     );
   }
 
-  /** Re-read the markdown; the cursor follows its line through the rewrite (`track`).
-   * Waits (badged) while an overlay is open or edits are unsaved. */
-  private async reloadDoc(): Promise<void> {
+  /** Re-read the markdown of `tab`; the cursor follows its line through the rewrite (`track`).
+   * Waits (badged) while edits are unsaved, or an overlay is open over it. */
+  private async reloadDoc(tab: Tab): Promise<void> {
+    const front = tab === this.tab;
     let text: string;
     try {
-      text = await readFile(this.file, "utf-8");
+      text = await readFile(tab.file, "utf-8");
     } catch {
       return;
     }
     // An empty read is a writer caught between truncate and write; its next event brings the text.
-    if (text === this.doc.text || !text) {
-      this.stale = false;
+    if (text === tab.doc.text || !text) {
+      tab.stale = false;
       return;
     }
-    if (this.overlay || this.dirty) {
-      this.stale = true;
-      this.draw("FILE CHANGED ON DISK");
+    if ((front && this.overlay) || tab.dirty) {
+      tab.stale = true;
+      if (front) {
+        this.draw("FILE CHANGED ON DISK");
+      }
       return;
     }
-    this.stale = false;
-    this.tap.at = 0;
+    tab.stale = false;
+    tab.tap.at = 0;
     const next = parseDocument(text);
-    const map = track(this.doc.lines, next.lines);
-    const line = map[this.view.cursor]?.to ?? 0;
+    const map = track(tab.doc.lines, next.lines);
+    const line = map[tab.view.cursor]?.to ?? 0;
     // Text that no old line still reads is new or reworded.
     const same = new Set(map.filter((s) => s.sure === 1).map((s) => s.to));
-    this.glow = {
+    tab.glow = {
       lines: new Set(next.lines.flatMap((l, i) => (l.trim() && !same.has(i) ? [i] : []))),
-      ids: this.glow?.ids ?? new Set(),
+      ids: tab.glow?.ids ?? new Set(),
       at: Date.now(),
     };
-    this.doc = next;
-    this.store.rebase(next);
+    tab.doc = next;
+    tab.store.rebase(next);
     // The current hit may be gone; the next `n` starts from the caret.
-    if (this.find) {
-      this.find = { query: this.find.query };
+    if (tab.find) {
+      tab.find = { query: tab.find.query };
     }
-    this.view = { ...this.fit(), cursor: line };
-    this.draw("RELOADED", true);
+    tab.view = { ...this.fit(tab), cursor: line };
+    if (front) {
+      this.draw("RELOADED", true);
+    }
   }
 
   private async save(): Promise<void> {
-    const text = this.doc.text;
-    if (this.file) {
-      await atomic(this.file, text);
+    const text = this.tab.doc.text;
+    if (this.tab.file) {
+      await atomic(this.tab.file, text);
     }
     // An edit that landed during the write is still unsaved.
-    this.dirty = this.doc.text !== text;
+    this.tab.dirty = this.tab.doc.text !== text;
     this.draw("SAVED");
   }
 
@@ -747,21 +743,29 @@ export class TuiShell {
 
   /** Step the cursor off a row-less line, continuing in the direction it came from. */
   private settle(prev: number): void {
-    const dir = Math.sign(this.view.cursor - prev) || 1;
-    let c = this.view.cursor;
-    while (hidden(this.doc, c, this.style()) && c + dir >= 0 && c + dir < this.doc.lines.length) {
+    const dir = Math.sign(this.tab.view.cursor - prev) || 1;
+    let c = this.tab.view.cursor;
+    while (
+      hidden(this.tab.doc, c, this.style()) &&
+      c + dir >= 0 &&
+      c + dir < this.tab.doc.lines.length
+    ) {
       c += dir;
     }
-    if (c !== this.view.cursor) {
+    if (c !== this.tab.view.cursor) {
       // Not `jumpToLine`: that re-anchors the window on the cursor and makes the page snap.
-      this.view = moveCursor(this.view, c - this.view.cursor, this.doc.lines.length);
+      this.tab.view = moveCursor(
+        this.tab.view,
+        c - this.tab.view.cursor,
+        this.tab.doc.lines.length,
+      );
     }
   }
 
   /** Render options for the current view; refreshes inline note rows and their comment ids. */
   private lay() {
     const inline = new Map<number, string[]>();
-    this.ids.clear();
+    this.tab.ids.clear();
     const laid = {
       agent: this.prefs.agent as Align,
       own: this.prefs.own as Align,
@@ -770,8 +774,8 @@ export class TuiShell {
       now: Date.now(),
       color: this.on.viewColor === true,
     };
-    const cols = Math.max(1, this.view.width - gutter(this.doc, this.style()));
-    for (const [line, list] of notes(this.store, this.doc, {
+    const cols = Math.max(1, this.tab.view.width - gutter(this.tab.doc, this.style()));
+    for (const [line, list] of notes(this.tab.store, this.tab.doc, {
       agent: this.on.viewInlineAgent === true,
       own: this.on.viewInlineOwn === true,
       me: process.env.USER,
@@ -780,12 +784,12 @@ export class TuiShell {
       inline.set(
         line,
         l.rows.map((r, k) =>
-          this.on.viewGlow && this.glow?.ids.has(list[l.of[k]!]!.id)
+          this.on.viewGlow && this.tab.glow?.ids.has(list[l.of[k]!]!.id)
             ? r.replace(SGR.bgGray, SGR.bgNote)
             : r,
         ),
       );
-      this.ids.set(
+      this.tab.ids.set(
         line,
         l.of.map((i) => list[i]!.id),
       );
@@ -807,62 +811,71 @@ export class TuiShell {
 
   /** Screen rows per line under the current options. */
   private spans(opts: ReturnType<TuiShell["lay"]>): (l: number) => number {
-    return (l) => span(this.doc, l, this.view, opts);
+    return (l) => span(this.tab.doc, l, this.tab.view, opts);
   }
 
   /** Quote for a new comment: the caret's wrap segment when the line wraps, else nothing. */
   private slice(opts = this.lay()): string | undefined {
     const chunks = flow(
-      this.doc,
-      this.view.cursor,
+      this.tab.doc,
+      this.tab.view.cursor,
       { ...opts, inline: undefined },
-      Math.max(1, this.view.width - gutter(this.doc, opts)),
+      Math.max(1, this.tab.view.width - gutter(this.tab.doc, opts)),
     );
-    if (chunks.length < 2 || this.seg >= chunks.length) {
+    if (chunks.length < 2 || this.tab.seg >= chunks.length) {
       return undefined;
     }
     // Continuation rows carry the hanging prefix (quote bars, list indent); the quote drops it.
-    return strip(chunks[this.seg]!)
+    return strip(chunks[this.tab.seg]!)
       .replace(/^[\s\u2502]+/, "")
       .trimEnd();
   }
 
   /** The comment id under the caret when it rests on an inline note row. */
   private note(opts = this.lay()): string | undefined {
-    const w = span(this.doc, this.view.cursor, this.view, { ...opts, inline: undefined });
-    return this.seg >= w ? this.ids.get(this.view.cursor)?.[this.seg - w] : undefined;
+    const w = span(this.tab.doc, this.tab.view.cursor, this.tab.view, {
+      ...opts,
+      inline: undefined,
+    });
+    return this.tab.seg >= w
+      ? this.tab.ids.get(this.tab.view.cursor)?.[this.tab.seg - w]
+      : undefined;
   }
 
-  draw(mode = this.dirty ? "UNSAVED" : "VIEW", keep = false, land = false): void {
+  draw(mode = this.tab.dirty ? "UNSAVED" : "VIEW", keep = false, land = false): void {
     if (this.count !== null) {
       mode = String(this.count);
     }
-    const marks = markers(this.store, this.doc);
+    const marks = markers(this.tab.store, this.tab.doc);
     this.crumb.node.visible = this.on.viewCrumb === true;
     this.bar.node.visible = this.on.viewBar === true;
-    this.crumb.text = crumb(this.doc, this.view.cursor, Number(this.prefs.crumb) || Infinity);
+    this.crumb.text = crumb(
+      this.tab.doc,
+      this.tab.view.cursor,
+      Number(this.prefs.crumb) || Infinity,
+    );
     const opts = this.lay();
     // Keep the scroll margin honest in screen rows (hidden lines take none, wrapped ones several).
-    const total = this.doc.lines.length;
+    const total = this.tab.doc.lines.length;
     const rows = this.spans(opts);
-    const first = this.view.first ?? 0;
-    let line = Math.max(first, this.view.cursor);
+    const first = this.tab.view.first ?? 0;
+    let line = Math.max(first, this.tab.view.cursor);
     // A line that lost its rows under the reader (flow on, fences hidden) hands the caret to the text above.
     while (keep && line > first && rows(line) === 0) line--;
-    const c = pin({ line, seg: this.seg }, total, rows);
+    const c = pin({ line, seg: this.tab.seg }, total, rows);
     const t =
-      keep && this.row !== undefined
-        ? hold(this.view, c, this.row - this.seg, total, rows, !land)
-        : fit(this.view, c, total, rows, this.row);
-    this.seg = c.seg;
-    this.view = { ...this.view, cursor: c.line, offset: t.line, skip: t.seg };
-    this.row = gap(t, c, rows);
-    this.notice(t.line, place(t, this.view.height - 1, total, rows)?.line ?? total - 1);
+      keep && this.tab.row !== undefined
+        ? hold(this.tab.view, c, this.tab.row - this.tab.seg, total, rows, !land)
+        : fit(this.tab.view, c, total, rows, this.tab.row);
+    this.tab.seg = c.seg;
+    this.tab.view = { ...this.tab.view, cursor: c.line, offset: t.line, skip: t.seg };
+    this.tab.row = gap(t, c, rows);
+    this.notice(t.line, place(t, this.tab.view.height - 1, total, rows)?.line ?? total - 1);
     this.paint(opts);
     const held = this.note(opts);
-    const badge = held && this.store.get(held);
+    const badge = held && this.tab.store.get(held);
     this.status.update(
-      statusBar(this.doc, this.view, {
+      statusBar(this.tab.doc, this.tab.view, {
         markers: marks,
         note: badge
           ? `${badge.author ?? "you"}: ${badge.text.split("\n")[0]!}  (r to reply)`
@@ -871,7 +884,10 @@ export class TuiShell {
     );
     // `Status > Badge corner` picks its corner; file name + edit state take the other one.
     const top = this.prefs.status === "top";
-    const name = { state: this.dirty ? "(unsaved changes)" : "", file: basename(this.file) };
+    const name = {
+      state: this.tab.dirty ? "(unsaved changes)" : "",
+      file: basename(this.tab.file),
+    };
     this.bar.tail.set(top ? { badge: mode } : name);
     this.status.tail.set(top ? name : { badge: mode });
     this.renderer.requestRender();
@@ -886,37 +902,39 @@ export class TuiShell {
 
   /** Line of an unseen comment, or undefined once it is archived or gone. */
   private spot(id: string): number | undefined {
-    const c = this.store.get(id);
-    return c && !c.archivedAt ? this.store.resolve(c.anchor, this.doc)?.startLine : undefined;
+    const c = this.tab.store.get(id);
+    return c && !c.archivedAt
+      ? this.tab.store.resolve(c.anchor, this.tab.doc)?.startLine
+      : undefined;
   }
 
   /** Let the comments `ids` glow, as lines changed on disk do. */
-  private shine(ids: string[]): void {
+  private shine(ids: string[], tab = this.tab): void {
     if (ids.length) {
-      this.glow = { lines: this.glow?.lines ?? new Set(), ids: new Set(ids), at: Date.now() };
+      tab.glow = { lines: tab.glow?.lines ?? new Set(), ids: new Set(ids), at: Date.now() };
     }
   }
 
   /** Count new comments outside lines `top`..`end` into the two toasts; one inside counts as seen. */
   private notice(top: number, end: number): void {
-    if (this.prefs.toast === "off") this.unseen.clear();
-    for (const id of this.unseen) {
+    if (this.prefs.toast === "off") this.tab.unseen.clear();
+    for (const id of this.tab.unseen) {
       const n = this.spot(id);
-      if (n === undefined || (n >= top && n <= end)) this.unseen.delete(id);
+      if (n === undefined || (n >= top && n <= end)) this.tab.unseen.delete(id);
     }
     const n = away(this.waiting(), top, end);
     this.toasts.above.set(label(n.above, "above"), this.text.y);
-    this.toasts.below.set(label(n.below, "below"), this.text.y + this.view.height - 1);
+    this.toasts.below.set(label(n.below, "below"), this.text.y + this.tab.view.height - 1);
   }
 
   private waiting(): number[] {
-    return [...this.unseen].map((id) => this.spot(id) ?? -1);
+    return [...this.tab.unseen].map((id) => this.spot(id) ?? -1);
   }
 
   /** Jump to the nearest unseen comment above (`dir` -1) or below the cursor. */
   private seek(dir: 1 | -1): void {
     const at = this.waiting()
-      .filter((n) => (n - this.view.cursor) * dir > 0)
+      .filter((n) => (n - this.tab.view.cursor) * dir > 0)
       .toSorted((a, b) => (a - b) * dir)[0];
     if (at !== undefined) this.go(at);
   }
@@ -925,9 +943,9 @@ export class TuiShell {
    * them, and the body alone is repainted every `FRAME` until the glow is gone. */
   private paint(opts = this.lay()): void {
     clearTimeout(this.pulse);
-    const ms = Date.now() - (this.glow?.at ?? 0);
+    const ms = Date.now() - (this.tab.glow?.at ?? 0);
     if (!this.on.viewGlow || ms >= GLOW[0] + GLOW[1] + GLOW[2]) {
-      this.glow = undefined;
+      this.tab.glow = undefined;
     }
     const t = ease(ms < GLOW[0] ? 1 - ms / GLOW[0] : (ms - GLOW[0] - GLOW[1]) / GLOW[2]);
     const bg = {
@@ -936,16 +954,16 @@ export class TuiShell {
       42: mix(THEME.bg[42]!, THEME.bg[40]!, t),
     };
     this.text.content = styled(
-      renderFrame(this.doc, this.view, {
+      renderFrame(this.tab.doc, this.tab.view, {
         ...opts,
-        fresh: this.glow?.lines,
-        find: this.find,
-        markers: markers(this.store, this.doc),
-        seg: this.seg,
+        fresh: this.tab.glow?.lines,
+        find: this.tab.find,
+        markers: markers(this.tab.store, this.tab.doc),
+        seg: this.tab.seg,
       }).join("\n"),
       { ...THEME, bg },
     );
-    if (this.glow) {
+    if (this.tab.glow) {
       this.pulse = setTimeout(() => {
         this.paint();
         this.renderer.requestRender();
@@ -956,16 +974,16 @@ export class TuiShell {
   /** Open the comment box on the cursor row; `c` (existing comment) turns it into an edit,
    * `sel` (drag-selected text) is kept on the comment and shown instead of the line. */
   private comment(c?: Comment, sel?: string): void {
-    const line = this.view.cursor;
-    const shown = sel ?? c?.quote ?? this.doc.lines[line] ?? "";
+    const line = this.tab.view.cursor;
+    const shown = sel ?? c?.quote ?? this.tab.doc.lines[line] ?? "";
     this.open(
       new Modal(this.renderer, {
         title: c ? "Edit comment" : sel ? "Comment on selection" : "Comment",
         quote: shown.split("\n")[0]! + (shown.includes("\n") ? " …" : ""),
         value: c?.text,
         submit: (text) => {
-          const n = c ? { ...c, text } : create(this.doc, line, text, Date.now(), sel);
-          this.store.add(n);
+          const n = c ? { ...c, text } : create(this.tab.doc, line, text, Date.now(), sel);
+          this.tab.store.add(n);
           this.persist(c ? "edit" : "new", n.id);
           this.shine([n.id]);
           this.close();
@@ -986,11 +1004,11 @@ export class TuiShell {
           quote: `${parent.author ?? "you"}: ${parent.text.split("\n")[0]!}`,
           submit: (text) => {
             const n = {
-              ...create(this.doc, this.view.cursor, text),
+              ...create(this.tab.doc, this.tab.view.cursor, text),
               anchor: parent.anchor,
               re: parent.id,
             };
-            this.store.add(n);
+            this.tab.store.add(n);
             this.persist("new", n.id);
             this.shine([n.id]);
             this.close();
@@ -1015,7 +1033,7 @@ export class TuiShell {
       this.open(
         new Palette(
           this.renderer,
-          (id) => open(this.store.get(id)!),
+          (id) => open(this.tab.store.get(id)!),
           () => this.close(),
           {
             title: "Reply to which",
@@ -1035,16 +1053,16 @@ export class TuiShell {
 
   /** The first comment of the thread `id` belongs to (itself when it is no reply). */
   private root(id: string): Comment | undefined {
-    let p = this.store.get(id);
-    while (p?.re && this.store.get(p.re)) {
-      p = this.store.get(p.re);
+    let p = this.tab.store.get(id);
+    while (p?.re && this.tab.store.get(p.re)) {
+      p = this.tab.store.get(p.re);
     }
     return p;
   }
 
   /** Threads whose first comment sits on the cursor row. */
   private tops(): readonly Comment[] {
-    return this.here().filter((c) => !c.re || !this.store.get(c.re));
+    return this.here().filter((c) => !c.re || !this.tab.store.get(c.re));
   }
 
   /** `d`: archive the thread on the cursor row, replies included; several threads → pick one.
@@ -1052,10 +1070,10 @@ export class TuiShell {
   private archive(): void {
     const done = (top: Comment) => {
       const ids = [top.id];
-      for (const c of this.store.live()) {
+      for (const c of this.tab.store.live()) {
         if (c.re && ids.includes(c.re)) ids.push(c.id);
       }
-      for (const id of ids) this.store.archive(id);
+      for (const id of ids) this.tab.store.archive(id);
       this.persist("archive", ...ids);
       this.draw(`ARCHIVED ${ids.length}  restore via cli`, true);
     };
@@ -1074,7 +1092,7 @@ export class TuiShell {
       this.open(
         new Palette(
           this.renderer,
-          (id) => done(this.store.get(id)!),
+          (id) => done(this.tab.store.get(id)!),
           () => this.close(),
           {
             title: "Archive which thread",
@@ -1094,9 +1112,11 @@ export class TuiShell {
 
   /** Live comments anchored on the cursor row. */
   private here(): readonly Comment[] {
-    return this.store
+    return this.tab.store
       .live()
-      .filter((x) => this.store.resolve(x.anchor, this.doc)?.startLine === this.view.cursor);
+      .filter(
+        (x) => this.tab.store.resolve(x.anchor, this.tab.doc)?.startLine === this.tab.view.cursor,
+      );
   }
 
   /** `e`: edit the comment on the cursor row; with several, pick one first.
@@ -1104,7 +1124,7 @@ export class TuiShell {
   private amend(): void {
     const held = this.note();
     if (held) {
-      const c = this.store.get(held);
+      const c = this.tab.store.get(held);
       if (c?.agent) {
         this.draw("AGENT COMMENT  r to reply");
         return;
@@ -1123,7 +1143,7 @@ export class TuiShell {
       this.open(
         new Palette(
           this.renderer,
-          (id) => this.comment(this.store.get(id)),
+          (id) => this.comment(this.tab.store.get(id)),
           () => this.close(),
           {
             title: "Edit which comment",
@@ -1144,17 +1164,20 @@ export class TuiShell {
   /** Copy the full comments report (OSC-52 + file).
    * With `Comments › Archive on copy`, the copied comments are archived (recoverable via `--restore`). */
   private copy(): void {
-    const list = this.store.live();
+    const list = this.tab.store.live();
     if (!list.length) {
       this.draw("NO COMMENTS");
       return;
     }
-    copy(report(list, this.doc, this.file, { mode: this.value("viewCopy") }), this.renderer);
+    copy(
+      report(list, this.tab.doc, this.tab.file, { mode: this.value("viewCopy") }),
+      this.renderer,
+    );
     // OSC-52 is fire-and-forget: over SSH/remote the terminal may accept it without reaching the host clipboard.
     const note = this.renderer.capabilities?.remote ? "  a to show comments" : "";
     if (this.on.viewArchive) {
       for (const c of list) {
-        this.store.archive(c.id);
+        this.tab.store.archive(c.id);
       }
       this.persist("archive", ...list.map((c) => c.id));
       this.draw(`COPIED ${list.length}  ARCHIVED${note}`, true);
@@ -1165,10 +1188,10 @@ export class TuiShell {
 
   /** Go to source line `text` (1-based, clamped), as `:` and a count before `G` or `g` do. */
   private jump(text: string): void {
-    if (!text.trim() || !this.doc.lines.length) {
+    if (!text.trim() || !this.tab.doc.lines.length) {
       return;
     }
-    const line = parse(text, this.doc.lines.length);
+    const line = parse(text, this.tab.doc.lines.length);
     if (line === undefined) {
       this.draw("INVALID LINE");
       return;
@@ -1192,39 +1215,41 @@ export class TuiShell {
   /** Hits of `query` in the view as drawn: what has no cell on screen does not match. */
   private hits(query: string): Hit[] {
     const opts = { ...this.lay(), inline: undefined };
-    const cols = Math.max(1, this.view.width - gutter(this.doc, opts));
-    const first = this.view.first ?? 0;
+    const cols = Math.max(1, this.tab.view.width - gutter(this.tab.doc, opts));
+    const first = this.tab.view.first ?? 0;
     // Rendering every line takes about 20 ms on 5,000 lines; the plain text is kept until the view changes.
     const key = JSON.stringify([opts, cols, first]);
-    if (this.plain?.doc !== this.doc || this.plain.key !== key) {
-      this.plain = {
-        doc: this.doc,
+    if (this.tab.plain?.doc !== this.tab.doc || this.tab.plain.key !== key) {
+      this.tab.plain = {
+        doc: this.tab.doc,
         key,
-        text: this.doc.lines.map((_, l) =>
-          l < first || hidden(this.doc, l, opts) ? "" : strip(body(this.doc, l, opts, cols)),
+        text: this.tab.doc.lines.map((_, l) =>
+          l < first || hidden(this.tab.doc, l, opts)
+            ? ""
+            : strip(body(this.tab.doc, l, opts, cols)),
         ),
       };
     }
-    const text = this.plain.text;
+    const text = this.tab.plain.text;
     return scan(text.length, (l) => text[l]!, query);
   }
 
   /** Make `h` the current hit and put the caret on its wrap row. On screen the page stays;
    * off screen its row lands where the caret is (or on top, by `land`). */
   private reach(h: Hit, query: string): void {
-    this.find = { query, line: h.line, at: h.at };
-    const opts = { ...this.lay(), find: this.find };
-    const cols = Math.max(1, this.view.width - gutter(this.doc, opts));
+    this.tab.find = { query, line: h.line, at: h.at };
+    const opts = { ...this.lay(), find: this.tab.find };
+    const cols = Math.max(1, this.tab.view.width - gutter(this.tab.doc, opts));
     const code = slab(opts.color === true, true);
     const seg = Math.max(
       0,
-      flow(this.doc, h.line, opts, cols).findIndex((r) => r.includes(code)),
+      flow(this.tab.doc, h.line, opts, cols).findIndex((r) => r.includes(code)),
     );
-    const g = gap(this.top(), { line: h.line, seg }, this.spans(opts), this.view.height);
-    if (g >= 0 && g < this.view.height) {
+    const g = gap(this.top(), { line: h.line, seg }, this.spans(opts), this.tab.view.height);
+    if (g >= 0 && g < this.tab.view.height) {
       this.go(h.line, seg, "follow");
     } else {
-      this.go(h.line, seg, "land", this.prefs.land === "cursor" ? (this.row ?? 0) : 0);
+      this.go(h.line, seg, "land", this.prefs.land === "cursor" ? (this.tab.row ?? 0) : 0);
     }
   }
 
@@ -1237,13 +1262,13 @@ export class TuiShell {
       this.draw("NO SEARCH");
       return;
     }
-    this.find ??= { query: q };
-    const f = this.find;
+    this.tab.find ??= { query: q };
+    const f = this.tab.find;
     const hits = this.hits(q);
     const from =
-      f.at !== undefined && f.line === this.view.cursor
+      f.at !== undefined && f.line === this.tab.view.cursor
         ? { line: f.line, at: f.at }
-        : { line: this.view.cursor, at: -1 };
+        : { line: this.tab.view.cursor, at: -1 };
     let s = hop(hits, from, dir);
     if (s.i < 0) {
       this.draw("NO MATCH");
@@ -1270,20 +1295,20 @@ export class TuiShell {
       this.draw();
       return;
     }
-    const total = this.doc.lines.length;
+    const total = this.tab.doc.lines.length;
     switch (id) {
       case "goto":
         this.palette("type a line number…");
         return;
       case "search": {
         // Typing searches from the place the prompt opened at; Escape goes back there.
-        const { cursor, offset, skip } = this.view;
-        const { seg, row, find } = this;
+        const { cursor, offset, skip } = this.tab.view;
+        const { seg, row, find } = this.tab;
         const back = () => {
-          this.view = { ...this.view, cursor, offset, skip };
-          this.seg = seg;
-          this.row = row;
-          this.find = find;
+          this.tab.view = { ...this.tab.view, cursor, offset, skip };
+          this.tab.seg = seg;
+          this.tab.row = row;
+          this.tab.find = find;
         };
         const prompt = new Prompt(this.renderer, {
           title: "Find",
@@ -1295,7 +1320,7 @@ export class TuiShell {
             const s = hop(hits, { line: cursor, at: -1 }, 1);
             prompt.note(!q ? "" : s.i < 0 ? "no matches" : `${s.i + 1} of ${hits.length}`);
             if (s.i < 0) {
-              this.find = q ? { query: q } : find;
+              this.tab.find = q ? { query: q } : find;
               this.draw(undefined, true, true);
             } else {
               this.reach(hits[s.i]!, q);
@@ -1304,7 +1329,7 @@ export class TuiShell {
           submit: (q) => {
             if (q) {
               this.query = q;
-              this.find = { query: q };
+              this.tab.find = { query: q };
               this.hunt(1);
             }
           },
@@ -1322,17 +1347,17 @@ export class TuiShell {
         this.hunt(id === "next" ? 1 : -1, n ?? 1);
         return;
       case "clear":
-        this.find = undefined;
+        this.tab.find = undefined;
         this.draw(undefined, true, true);
         return;
       case "outline": {
-        if (!this.doc.headings.length) {
+        if (!this.tab.doc.headings.length) {
           this.draw("NO HEADINGS");
           return;
         }
         // The page moves behind the popup as the selection does; escape puts it back.
-        const { cursor, offset, skip } = this.view;
-        const { seg, row } = this;
+        const { cursor, offset, skip } = this.tab.view;
+        const { seg, row } = this.tab;
         const go = (x: string) =>
           this.go(Number(x), 0, "land", this.prefs.land === "cursor" ? (row ?? 0) : 0);
         this.open(
@@ -1340,9 +1365,9 @@ export class TuiShell {
             this.renderer,
             go,
             () => {
-              this.view = { ...this.view, cursor, offset, skip };
-              this.seg = seg;
-              this.row = row;
+              this.tab.view = { ...this.tab.view, cursor, offset, skip };
+              this.tab.seg = seg;
+              this.tab.row = row;
               this.close();
               this.draw();
             },
@@ -1350,8 +1375,8 @@ export class TuiShell {
               title: "Outline",
               hint: "type to filter…",
               width: 72,
-              rank: (q) => outline(this.doc, q),
-              sel: near(this.doc, cursor),
+              rank: (q) => outline(this.tab.doc, q),
+              sel: near(this.tab.doc, cursor),
               move: go,
             },
           ),
@@ -1383,7 +1408,9 @@ export class TuiShell {
         this.open(
           new All(
             this.renderer,
-            report(this.store.live(), this.doc, this.file, { mode: this.value("viewCopy") }),
+            report(this.tab.store.live(), this.tab.doc, this.tab.file, {
+              mode: this.value("viewCopy"),
+            }),
             () => this.close(),
           ),
         );
@@ -1421,8 +1448,8 @@ export class TuiShell {
         this.step(id, 1);
         return;
       case "reload":
-        this.dirty = false;
-        this.safe(this.reloadDoc().then(() => this.reloadStore()));
+        this.tab.dirty = false;
+        this.safe(this.reloadDoc(this.tab).then(() => this.reloadStore(this.tab)));
         return;
       case "save":
         this.safe(this.save());
@@ -1453,11 +1480,11 @@ export class TuiShell {
       case "viewInlineOwn":
         this.on[id] = !this.on[id];
         this.remember();
-        this.view = this.fit();
+        this.tab.view = this.fit();
         this.draw(undefined, true);
         return;
       case "quit":
-        if (this.dirty && Date.now() - this.guard > AGAIN) {
+        if (this.tab.dirty && Date.now() - this.guard > AGAIN) {
           this.guard = Date.now();
           this.draw(
             `Press ${hint(this.chord) || "^c"} again to exit with unsaved changes  ^s to save`,
@@ -1472,11 +1499,11 @@ export class TuiShell {
         // The `n`th comment; a lap back to the start or the first hit ends the walk early.
         const to = id.startsWith("next") ? nextComment : prevComment;
         const only = id.endsWith("Agent") ? (c: Comment) => c.agent === true : undefined;
-        let vp = this.view;
+        let vp = this.tab.view;
         let hit: number | undefined;
         for (let i = 0; i < (n ?? 1); i++) {
-          vp = to(vp, total, this.store, this.doc, only);
-          if (vp.cursor === this.view.cursor || vp.cursor === hit) break;
+          vp = to(vp, total, this.tab.store, this.tab.doc, only);
+          if (vp.cursor === this.tab.view.cursor || vp.cursor === hit) break;
           hit ??= vp.cursor;
         }
         if (n !== 0) {
@@ -1500,7 +1527,7 @@ export class TuiShell {
     if (id === "pageDown" || id === "pageUp") {
       const c = this.stride(
         id === "pageDown" ? 1 : -1,
-        n ?? this.view.height - 1,
+        n ?? this.tab.view.height - 1,
         this.spans(this.lay()),
       );
       this.go(c.line, c.seg, "hold");
@@ -1512,10 +1539,13 @@ export class TuiShell {
           return;
         }
         // A hidden tail falls back to the previous line's last row; counts land on its first.
-        const line = this.view.cursor + (id === "cursorDown" ? n : -n);
+        const line = this.tab.view.cursor + (id === "cursorDown" ? n : -n);
         this.go(
-          pin({ line: Math.max(this.view.first ?? 0, line), seg: 0 }, total, this.spans(this.lay()))
-            .line,
+          pin(
+            { line: Math.max(this.tab.view.first ?? 0, line), seg: 0 },
+            total,
+            this.spans(this.lay()),
+          ).line,
           0,
           "follow",
         );
@@ -1531,14 +1561,14 @@ export class TuiShell {
       }
       return;
     }
-    const action = reduceCommand(id, this.view, this.doc.lines.length);
+    const action = reduceCommand(id, this.tab.view, this.tab.doc.lines.length);
     if (action.quit) {
       this.dispose();
     } else if (action.vp) {
-      const prev = this.view.cursor;
-      this.view = action.vp;
-      this.seg = 0;
-      this.row = undefined;
+      const prev = this.tab.view.cursor;
+      this.tab.view = action.vp;
+      this.tab.seg = 0;
+      this.tab.row = undefined;
       this.settle(prev);
       this.draw();
     }
@@ -1592,15 +1622,15 @@ export class TuiShell {
   };
 
   private resize(): void {
-    this.view = this.fit();
+    this.tab.view = this.fit();
     this.overlay?.place?.();
     this.draw(undefined, true);
   }
 
   dispose(): void {
-    for (const stop of this.stops) stop();
-    if (this.file) {
-      append(this.file, { event: "quit", by: process.env.USER ?? "you" });
+    for (const stop of this.tab.stops) stop();
+    if (this.tab.file) {
+      append(this.tab.file, { event: "quit", by: process.env.USER ?? "you" });
     }
     this.renderer.keyInput.off("keypress", this.onKey);
     // destroy() waits for a frame in flight, and restores the terminal (mouse
