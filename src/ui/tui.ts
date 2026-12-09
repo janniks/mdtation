@@ -407,7 +407,8 @@ export class TuiShell {
       this.tabs = [...this.tabs.filter((x) => x.file), t];
       this.start(t);
     }
-    if (this.overlay) {
+    // The page without a file is gone from the tabs by now, so it cannot stay in front.
+    if (this.overlay && this.tab.file) {
       t.news = t !== this.tab;
       this.tabbed();
       return;

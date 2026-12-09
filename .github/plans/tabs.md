@@ -173,3 +173,4 @@ Two commits: the move, then the feature.
 | 4 | feat(tui): gt, gT, 3gt and the : names for tabs | 434 of 434 tests |
 | owner changes | 440f139 the + button; 2c33841 one height; dfbdaae names only; subfolder search | 435, 436, 436, 442 of as many tests |
 | review fixes (2026-12-09) | 2f256bc fsmonitor; f9ca129 tab across awaits; 8ce4914 per-tab key state; 467ebbb :d confirm; 6d0c8f2 narrow strip; cdc5c28 walk; 9ce37f2 opener; 5059043 palette foot; 872bd9a cli; b783fef outside clicks; 4a30f29 fade; 823f82d cleanup | 467 of 467 tests |
+| second review (2026-12-09) | fix(tui): a file opened from the folder page comes to the front under a popup | 468 of 468 tests |

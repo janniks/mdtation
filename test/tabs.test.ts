@@ -373,6 +373,16 @@ describe("the opener", () => {
   });
 
   test(
+    "started on a folder: a popup opened while the file is read",
+    { skip: !usable },
+    async () => {
+      const rows = await real(folder(), 80, 24, ["keys:\rO", "keys:\x1b"], ["home"]);
+      assert.equal(rows[1], " a.md");
+      assert.match(rows[0]!, /a\.md$/);
+    },
+  );
+
+  test(
     "the box keeps one height, whatever the rows and the screen allows",
     { skip: !usable },
     async () => {
