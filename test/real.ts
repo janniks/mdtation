@@ -2,7 +2,8 @@
  * The real TUI in a real pseudo-terminal (`script`, Linux), for tests and for looking at a case by hand.
  * Steps run in order, each once the screen has settled: `keys:<text>` types, `size:<cols>x<rows>`
  * resizes the terminal (SIGWINCH), `write:<path>` rewrites the first open file from another one,
- * `cli:<json array>` runs `mdtation <first file> ...array` beside it (an agent's verb).
+ * `cli:<json array>` runs `mdtation <first file> ...array` beside it (an agent's verb),
+ * `wait:<ms>` lets time pass, `until:<text>` waits (up to 8 s) for the screen to show the text.
  * Several files open as tabs, in order; a folder is copied whole. `args` names what to open, relative
  * to the copies' home, when it is not the copies themselves.
  * By hand: bun test/real.ts <file[,file...]> <cols> <rows> [step...]
@@ -82,6 +83,16 @@ export async function real(
       ]);
     } else if (s.startsWith("write:")) {
       copyFileSync(arg, file);
+    } else if (s.startsWith("wait:")) {
+      await sleep(Number(arg));
+    } else if (s.startsWith("until:")) {
+      const t = Date.now();
+      while (
+        !screen(raw, size[1]!, size[0]!).some((r) => r.includes(arg)) &&
+        Date.now() - t < 8000
+      ) {
+        await sleep(50);
+      }
     } else if (s.startsWith("cli:")) {
       execFileSync("bun", ["src/bin.ts", file, ...JSON.parse(arg)], { env, stdio: "ignore" });
     } else {

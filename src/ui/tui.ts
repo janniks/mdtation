@@ -368,7 +368,22 @@ export class TuiShell {
     if (tab.glow) {
       tab.glow = { ...tab.glow, at: Date.now() };
     }
+    this.wane();
     this.draw(tab.gone ? "FILE DELETED" : tab.stale ? "FILE CHANGED ON DISK" : undefined, true);
+  }
+
+  /** With the notice set to fade, the front tab's new comments stop counting after a while; a tab in
+   * the back keeps them until it comes forward. */
+  private wane(): void {
+    clearTimeout(this.expire);
+    if (this.prefs.toast !== "fade" || !this.tab.unseen.size) {
+      return;
+    }
+    const tab = this.tab;
+    this.expire = setTimeout(() => {
+      tab.unseen.clear();
+      this.draw();
+    }, NOTICE);
   }
 
   /** Close `tab`: stop its watchers and log `quit`; the most recently used one comes to the front. */
@@ -893,13 +908,7 @@ export class TuiShell {
     const ids = diff.filter((x) => x.what === "new" || x.what === "edit").map((x) => x.c.id);
     if (this.prefs.toast !== "off") {
       for (const x of diff) if (x.what === "new") tab.unseen.add(x.c.id);
-      clearTimeout(this.expire);
-      if (this.prefs.toast === "fade") {
-        this.expire = setTimeout(() => {
-          tab.unseen.clear();
-          this.draw();
-        }, NOTICE);
-      }
+      if (tab === this.tab) this.wane();
     }
     this.shine(ids, tab);
     if (tab !== this.tab) {

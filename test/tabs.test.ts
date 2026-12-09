@@ -72,6 +72,25 @@ describe("tabs in the back", () => {
   );
 });
 
+describe("the fade of the new comment notice", () => {
+  test("a comment in a back tab still waits there after the fade", { skip: !usable }, async () => {
+    const rows = await real(two, 80, 24, [
+      "keys::",
+      "keys:Settings\r",
+      "keys:notice\r",
+      "keys:\x1b",
+      "keys:t",
+      'cli:["add","agent note","--line","40"]',
+      "wait:4500",
+      "keys:t",
+    ]);
+    assert.ok(
+      rows.some((r) => r.includes("↓ 1 new comment below")),
+      rows.join("\n"),
+    );
+  });
+});
+
 describe("names", () => {
   test("the shortest that tell the files apart", () => {
     assert.deepEqual(names(["/a/tour.md", "/b/notes.md"]), ["tour.md", "notes.md"]);
